@@ -141,6 +141,11 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
     style_property_xml(wr, w, st);
     if let Some(t) = &st.table {
         table_style_tblpr(w, t);
+        if let Some(r) = &t.row {
+            w.open("w:trPr", &[]);
+            props::trpr_inner(w, r);
+            w.close("w:trPr");
+        }
         // The conditional formatting parts (ECMA-376 §17.7.6): paragraph and run properties,
         // then cell borders, shading and vertical alignment. The whole table's text formatting
         // is the style's own (above).
