@@ -30,6 +30,7 @@ mod ligatures;
 mod line_numbering;
 mod locked_canvas;
 mod malformed;
+mod markerless_moves;
 mod math_normal_text;
 mod missing_pictures;
 mod nested_block_controls;

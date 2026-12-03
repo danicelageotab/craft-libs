@@ -8,6 +8,7 @@ mod embed;
 mod freeform;
 mod glossary;
 pub(crate) mod math;
+mod moves;
 mod props;
 mod sdt;
 mod shape_style;
@@ -323,6 +324,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     if let Some(body) = root.child("w:body") {
         let mut sc = StoryCtx::default();
         let mut blocks = Blocks::new();
+        r.pair_markerless_moves(body);
         r.read_blocks(&mut sc, body, &rels, &mut blocks, r.chunks.depth);
         r.flush_pending(&mut sc, &mut blocks);
         r.doc.body = blocks;
@@ -398,6 +400,9 @@ pub(crate) struct MoveCtx {
     seen: HashMap<String, u8>,
     /// The range of each kind that ended last in the paragraph being read (for its mark).
     pub closed_here: [Option<String>; 2],
+    /// Markerless `w:moveFrom` / `w:moveTo` elements paired into moves (see [`moves`]): each
+    /// element's key and its move's provisional name.
+    markerless: HashMap<usize, String>,
 }
 
 impl Reader<'_> {
@@ -430,18 +435,20 @@ impl Reader<'_> {
     }
 
     /// The revision of a `w:moveFrom` (`to` false) or `w:moveTo`: one end of the innermost open
-    /// range of its kind, else (no range) a plain deletion or insertion.
+    /// range of its kind, else one end of a markerless move paired before reading, else a plain
+    /// deletion or insertion.
     pub fn move_revision(&mut self, to: bool, e: &El, mark: bool) -> u32 {
         let side = usize::from(to);
         let open = self.moves.open.get(side).and_then(|o| o.last()).map(|(_, n)| n.clone());
         // A paragraph mark comes after its paragraph's text: a range that ended in it counts.
         let name = if mark { open.or_else(|| self.moves.closed_here.get(side).cloned().flatten()) } else { open };
+        let name = name.or_else(|| self.moves.markerless.get(&moves::el_key(e)).cloned());
         let kind = if to { RevisionKind::Insert } else { RevisionKind::Delete };
         self.revision_named(kind, e, name)
     }
 
     /// Moves missing an end (a source or destination range, or its text) are plain deletions
-    /// and insertions.
+    /// and insertions. Moves paired without ranges get names unlike any in the file.
     fn finish_moves(&mut self) {
         let mut ends: HashMap<&str, u8> = HashMap::new();
         for r in &self.doc.revisions {
@@ -455,6 +462,23 @@ impl Reader<'_> {
             if r.move_name.as_ref().is_some_and(|n| !ok.contains(n)) {
                 r.move_name = None;
             }
+        }
+        let seen = &self.moves.seen;
+        let mut names: HashMap<String, String> = HashMap::new();
+        let mut n = 0u32;
+        for name in self.doc.revisions.iter_mut().filter_map(|r| r.move_name.as_mut()).filter(|m| m.starts_with(moves::PROVISIONAL)) {
+            *name = names
+                .entry(std::mem::take(name))
+                .or_insert_with(|| {
+                    loop {
+                        n += 1;
+                        let c = format!("move{n}");
+                        if !seen.contains_key(&c) {
+                            break c;
+                        }
+                    }
+                })
+                .clone();
         }
     }
 }
