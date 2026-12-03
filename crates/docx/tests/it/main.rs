@@ -42,6 +42,7 @@ mod positional_tabs;
 mod privacy;
 mod roundtrip;
 mod row_property_exceptions;
+mod row_props;
 mod run_props;
 mod section_form_protection;
 mod section_metadata_preservation;
