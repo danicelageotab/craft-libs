@@ -179,6 +179,8 @@ fn run_text(e: &El, out: &mut String, depth: usize) {
             "w:t" | "w:delText" | "w:instrText" | "w:delInstrText" | "m:t" => out.push_str(&k.text()),
             "w:tab" | "w:ptab" => out.push('\t'),
             "w:br" | "w:cr" => out.push('\n'),
+            "w:noBreakHyphen" => out.push('\u{2011}'),
+            "w:softHyphen" => out.push('\u{00AD}'),
             "w:drawing" | "w:pict" | "w:object" => out.push(craft_wordmodel::para::OBJ),
             "w:rPr" | "m:rPr" => {}
             _ => run_text(k, out, depth + 1),
@@ -193,10 +195,10 @@ impl Reader<'_> {
         scan.blocks(body, false, 0);
         let [from, to] = scan.stretches;
         let mut dests: HashMap<(&str, &str, &str), VecDeque<&Stretch>> = HashMap::new();
-        for s in &to {
+        for s in to.iter().filter(|s| !s.text.is_empty()) {
             dests.entry((&s.author, &s.date, &s.text)).or_default().push_back(s);
         }
-        for (n, s) in from.iter().enumerate() {
+        for (n, s) in from.iter().enumerate().filter(|(_, s)| !s.text.is_empty()) {
             if self.moves.seen.len() >= MAX_MOVES {
                 break;
             }

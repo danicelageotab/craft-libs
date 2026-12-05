@@ -81,6 +81,28 @@ fn moved_paragraphs_without_ranges_are_one_move() {
 }
 
 #[test]
+fn markerless_move_pairing_distinguishes_hyphen_runs() {
+    let moved_hyphen = |tag, id, hyphen| format!(r#"<w:p><w:{tag} w:id="{id}" {BY}><w:r><w:{hyphen}/></w:r></w:{tag}></w:p>"#);
+    for (to_hyphen, paired) in [("noBreakHyphen", true), ("softHyphen", false)] {
+        let body = format!("{}{}{}", moved_hyphen("moveFrom", 7, "noBreakHyphen"), p("Separator"), moved_hyphen("moveTo", 8, to_hyphen));
+        let (xml, doc) = round_trip(&body);
+        assert_eq!(doc.revisions.len(), 2, "{xml}");
+        assert_eq!(doc.revisions[0].kind, RevisionKind::Delete, "{xml}");
+        assert_eq!(doc.revisions[1].kind, RevisionKind::Insert, "{xml}");
+        assert!(doc.revisions.iter().all(|r| r.move_name.is_some() == paired), "{xml}");
+    }
+}
+
+#[test]
+fn markerless_moves_do_not_pair_empty_stretches() {
+    let empty_move = |tag, id| format!(r#"<w:p><w:{tag} w:id="{id}" {BY}><w:r><w:t/></w:r></w:{tag}></w:p>"#);
+    let body = format!("{}{}{}", empty_move("moveFrom", 7), p("Separator"), empty_move("moveTo", 8));
+    let doc = craft_docx::read(&docx(&body)).unwrap();
+    assert_eq!(doc.revisions.len(), 2);
+    assert!(doc.revisions.iter().all(|r| r.move_name.is_none()), "{:?}", doc.revisions);
+}
+
+#[test]
 fn moves_without_ranges_pair_only_the_same_text() {
     let body = format!("{}{}{}", moved("moveFrom", "Clause 2. Term of five years."), p("Clause 3."), moved("moveTo", "Clause 2. Term of ten years."));
     let (xml, back) = round_trip(&body);
