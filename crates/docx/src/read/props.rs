@@ -200,35 +200,44 @@ impl PropCtx {
     /// scheme mapping, with its `tint` or else its `shade` (hex bytes) applied to the HSL
     /// luminance as Word does: given both, Word applies the tint alone (MS-OI29500 17.3.2.6 b,
     /// 17.4.32 a). When given it supersedes the fixed colour; `None` leaves the fixed one.
-    fn theme_color(&self, e: &El, attr: &str, tint: &str, shade: &str) -> Option<Rgb> {
+    fn theme_color_ref(&self, e: &El, attr: &str, tint: &str, shade: &str) -> Option<(Rgb, craft_wordmodel::props::ThemeColorRef)> {
+        use craft_wordmodel::props::{ThemeColorRef, ThemeColorSlot};
+        let slot_enum = ThemeColorSlot::from_ooxml(e.attr(attr)?)?;
         let logical = |i: usize| self.color_map.and_then(|m| m.get(i).copied()).unwrap_or(i);
-        let slot = match e.attr(attr)? {
-            "dark1" => 0,
-            "light1" => 1,
-            "dark2" => 2,
-            "light2" => 3,
-            "text1" => logical(0),
-            "background1" => logical(1),
-            "text2" => logical(2),
-            "background2" => logical(3),
-            "accent1" => logical(4),
-            "accent2" => logical(5),
-            "accent3" => logical(6),
-            "accent4" => logical(7),
-            "accent5" => logical(8),
-            "accent6" => logical(9),
-            "hyperlink" => logical(10),
-            "followedHyperlink" => logical(11),
-            _ => return None,
+        let slot = match slot_enum {
+            ThemeColorSlot::Dark1 => 0,
+            ThemeColorSlot::Light1 => 1,
+            ThemeColorSlot::Dark2 => 2,
+            ThemeColorSlot::Light2 => 3,
+            ThemeColorSlot::Text1 => logical(0),
+            ThemeColorSlot::Background1 => logical(1),
+            ThemeColorSlot::Text2 => logical(2),
+            ThemeColorSlot::Background2 => logical(3),
+            ThemeColorSlot::Accent1 => logical(4),
+            ThemeColorSlot::Accent2 => logical(5),
+            ThemeColorSlot::Accent3 => logical(6),
+            ThemeColorSlot::Accent4 => logical(7),
+            ThemeColorSlot::Accent5 => logical(8),
+            ThemeColorSlot::Accent6 => logical(9),
+            ThemeColorSlot::Hyperlink => logical(10),
+            ThemeColorSlot::FollowedHyperlink => logical(11),
         };
         let mut c = *self.theme_colors.get(slot)?;
-        let byte = |a: &str| e.attr(a).and_then(|v| u8::from_str_radix(v.trim(), 16).ok()).map(|v| f64::from(v) / 255.0);
-        if let Some(t) = byte(tint) {
-            c = adjust_lum(c, |l| l * t + (1.0 - t));
-        } else if let Some(s) = byte(shade) {
-            c = adjust_lum(c, |l| l * s);
+        let raw_byte = |a: &str| e.attr(a).and_then(|v| u8::from_str_radix(v.trim(), 16).ok());
+        let tint_b = raw_byte(tint);
+        let shade_b = raw_byte(shade);
+        if let Some(t) = tint_b {
+            let f = f64::from(t) / 255.0;
+            c = adjust_lum(c, |l| l * f + (1.0 - f));
+        } else if let Some(s) = shade_b {
+            let f = f64::from(s) / 255.0;
+            c = adjust_lum(c, |l| l * f);
         }
-        Some(c)
+        Some((c, ThemeColorRef { slot: slot_enum, tint: tint_b, shade: shade_b, rgb: Some(c) }))
+    }
+
+    fn theme_color(&self, e: &El, attr: &str, tint: &str, shade: &str) -> Option<Rgb> {
+        self.theme_color_ref(e, attr, tint, shade).map(|(c, _)| c)
     }
 
     /// `w:shd`: its fill colour (a theme fill first), or a solid pattern's colour.
@@ -309,14 +318,24 @@ impl PropCtx {
                 "w:webHidden" => c.web_hidden = Some(on_off(k)),
                 "w:snapToGrid" => c.snap_to_grid = Some(on_off(k)),
                 "w:rtl" => c.rtl = Some(on_off(k)),
-                "w:color" => {
-                    c.color = match (self.theme_color(k, "w:themeColor", "w:themeTint", "w:themeShade"), k.attr("w:val")) {
-                        (Some(t), _) => Some(TextColor::Rgb(t)),
-                        (None, Some(v)) if v.eq_ignore_ascii_case("auto") => Some(TextColor::Auto),
-                        (None, Some(v)) => Rgb::parse(v).map(TextColor::Rgb),
-                        (None, None) => None,
+                "w:color" => match (self.theme_color_ref(k, "w:themeColor", "w:themeTint", "w:themeShade"), k.attr("w:val")) {
+                    (Some((t, tref)), _) => {
+                        c.color = Some(TextColor::Rgb(t));
+                        c.color_theme = Some(tref);
                     }
-                }
+                    (None, Some(v)) if v.eq_ignore_ascii_case("auto") => {
+                        c.color = Some(TextColor::Auto);
+                        c.color_theme = None;
+                    }
+                    (None, Some(v)) => {
+                        c.color = Rgb::parse(v).map(TextColor::Rgb);
+                        c.color_theme = None;
+                    }
+                    (None, None) => {
+                        c.color = None;
+                        c.color_theme = None;
+                    }
+                },
                 "w:spacing" => c.spacing = tw(k, "w:val").map(|v| v.clamp(-1584.0, 1584.0)),
                 "w:w" => c.scale = k.attr("w:val").and_then(|v| measure(v.trim_end_matches('%'), 1.0)).map(|v| v.clamp(1.0, 600.0)),
                 "w:kern" => c.kern = k.attr("w:val").and_then(|v| measure(v, 2.0)).map(|v| v.clamp(0.0, 1638.0)),

@@ -81,6 +81,7 @@ fn every_char_prop_round_trips() {
         strike: Some(true),
         double_strike: Some(false),
         color: Some(TextColor::Rgb(Rgb(0xAA, 0x10, 0x20))),
+        color_theme: None,
         highlight: Some(Highlight::Turquoise),
         shading: Some(Rgb(0xEE, 0xEE, 0x00)),
         border: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(0xC0, 0, 0)), space: 2.0 }),
@@ -144,6 +145,7 @@ fn every_char_prop_round_trips() {
         link: None,
         link_tooltip: None,
         link_history: None,
+        toc_hyperlink_style: None,
         ins: None,
         del: None,
         fmt_change: None,
@@ -3280,4 +3282,96 @@ fn gutter_at_top_is_merged_into_a_foreign_settings_part() {
     assert_eq!(saved.matches("<w:gutterAtTop/>").count(), 1, "{saved}");
     let at = |tag: &str| saved.find(tag).unwrap_or_else(|| panic!("{tag} missing: {saved}"));
     assert!(at("<w:mirrorMargins") < at("<w:gutterAtTop") && at("<w:gutterAtTop") < at("<w:proofState"), "{saved}");
+}
+#[test]
+fn style_visibility_flags_round_trip_independently() {
+    let plain = craft_docx::write(&Document::new()).unwrap();
+    let styles = part_xml(&plain, "word/styles.xml");
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="UnhideOnly"><w:name w:val="Unhide Only"/><w:uiPriority w:val="9"/><w:unhideWhenUsed/><w:qFormat/></w:style>"#,
+        r#"<w:style w:type="character" w:styleId="SemiOnly"><w:name w:val="Semi Only"/><w:uiPriority w:val="99"/><w:semiHidden/></w:style>"#,
+        r#"<w:style w:type="character" w:styleId="SemiAndUnhide"><w:name w:val="Semi And Unhide"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="PermHidden"><w:name w:val="Perm Hidden"/><w:hidden/><w:uiPriority w:val="99"/><w:semiHidden/></w:style>"#,
+    );
+    let patched = replace_part(&plain, "word/styles.xml", styles.replace("</w:styles>", &format!("{extra}</w:styles>")).as_bytes());
+    let doc = craft_docx::read(&patched).unwrap();
+
+    let unhide = doc.styles.get("UnhideOnly").unwrap();
+    assert!(!unhide.hidden && unhide.unhide_when_used && !unhide.permanently_hidden);
+    let semi = doc.styles.get("SemiOnly").unwrap();
+    assert!(semi.hidden && !semi.unhide_when_used && !semi.permanently_hidden);
+    let both = doc.styles.get("SemiAndUnhide").unwrap();
+    assert!(both.hidden && both.unhide_when_used && !both.permanently_hidden);
+    let perm = doc.styles.get("PermHidden").unwrap();
+    assert!(perm.hidden && !perm.unhide_when_used && perm.permanently_hidden);
+
+    let out = part_xml(&craft_docx::write(&doc).unwrap(), "word/styles.xml");
+    let slice = |id: &str| {
+        let needle = format!(r#"w:styleId="{id}""#);
+        let start = out.find(&needle).unwrap_or_else(|| panic!("{id} missing: {out}"));
+        let end = out[start..].find("</w:style>").unwrap();
+        &out[start..start + end]
+    };
+    let s_unhide = slice("UnhideOnly");
+    assert!(s_unhide.contains("<w:unhideWhenUsed/>") && !s_unhide.contains("<w:semiHidden/>"), "{s_unhide}");
+    let s_semi = slice("SemiOnly");
+    assert!(s_semi.contains("<w:semiHidden/>") && !s_semi.contains("<w:unhideWhenUsed/>"), "{s_semi}");
+    let s_both = slice("SemiAndUnhide");
+    assert!(s_both.contains("<w:semiHidden/>") && s_both.contains("<w:unhideWhenUsed/>"), "{s_both}");
+    let s_perm = slice("PermHidden");
+    let h = s_perm.find("<w:hidden/>").unwrap_or_else(|| panic!("w:hidden missing: {s_perm}"));
+    let pri = s_perm.find("<w:uiPriority").unwrap();
+    assert!(h < pri && s_perm.contains("<w:semiHidden/>") && !s_perm.contains("<w:unhideWhenUsed/>"), "{s_perm}");
+}
+
+#[test]
+fn theme_color_attributes_round_trip_and_clear_on_edit() {
+    let plain = craft_docx::write(&Document::new()).unwrap();
+    let styles = part_xml(&plain, "word/styles.xml");
+    let caption = r#"<w:style w:type="paragraph" w:styleId="ThemeCaption"><w:name w:val="Theme Caption"/><w:rPr><w:color w:val="44546A" w:themeColor="dark2"/><w:sz w:val="18"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="ThemeShade"><w:name w:val="Theme Shade"/><w:rPr><w:color w:val="0F4761" w:themeColor="accent1" w:themeShade="BF"/></w:rPr></w:style>"#;
+    let patched = replace_part(&plain, "word/styles.xml", styles.replace("</w:styles>", &format!("{caption}</w:styles>")).as_bytes());
+    let mut doc = craft_docx::read(&patched).unwrap();
+
+    let out = part_xml(&craft_docx::write(&doc).unwrap(), "word/styles.xml");
+    assert!(out.contains(r#"w:themeColor="dark2""#), "{out}");
+    assert!(out.contains(r#"w:themeColor="accent1" w:themeShade="BF""#), "{out}");
+
+    // Editing the style's colour drops the stale theme reference on save.
+    if let Some(st) = Arc::make_mut(&mut doc.styles).styles.iter_mut().find(|s| s.id == "ThemeCaption") {
+        st.chr.color = Some(TextColor::Rgb(Rgb(0xFF, 0x00, 0x00)));
+    }
+    let edited = part_xml(&craft_docx::write(&doc).unwrap(), "word/styles.xml");
+    let cap_start = edited.find(r#"w:styleId="ThemeCaption""#).unwrap();
+    let cap_end = edited[cap_start..].find("</w:style>").unwrap();
+    let cap_xml = &edited[cap_start..cap_start + cap_end];
+    assert!(cap_xml.contains(r#"<w:color w:val="FF0000"/>"#) && !cap_xml.contains("themeColor"), "{cap_xml}");
+}
+
+#[test]
+fn toc_hyperlink_style_unstyled_in_model_but_restored_on_save() {
+    let plain = craft_docx::write(&Document::new()).unwrap();
+    let body = part_xml(&plain, "word/document.xml");
+    let toc = concat!(
+        r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>"#,
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+        r#"<w:r><w:instrText xml:space="preserve"> TOC \o "1-3" \h </w:instrText></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+        r#"<w:hyperlink w:anchor="_Toc1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t>1. Definitions</w:t></w:r></w:hyperlink>"#,
+        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+    );
+    let patched = replace_part(&plain, "word/document.xml", body.replace("<w:sectPr", &format!("{toc}<w:sectPr")).as_bytes());
+    let doc = craft_docx::read(&patched).unwrap();
+    let entry = paras(&doc).into_iter().find(|p| p.text.contains("1. Definitions")).unwrap();
+    let off = entry.text.find("1. Definitions").unwrap();
+    let cp = entry.props_of_char(off);
+    assert_eq!(cp.style.as_deref(), None, "TOC entry renders without Hyperlink style in model");
+    assert_eq!(cp.link.as_deref(), Some("#_Toc1"));
+    assert_eq!(cp.toc_hyperlink_style.as_deref(), Some("Hyperlink"));
+
+    let saved_bytes = craft_docx::write(&doc).unwrap();
+    let saved_xml = part_xml(&saved_bytes, "word/document.xml");
+    assert!(saved_xml.contains(r#"<w:rStyle w:val="Hyperlink"/>"#), "TOC Hyperlink rStyle restored on save: {saved_xml}");
+    let doc2 = craft_docx::read(&saved_bytes).unwrap();
+    let entry2 = paras(&doc2).into_iter().find(|p| p.text.contains("1. Definitions")).unwrap();
+    assert_eq!(entry2.props_of_char(entry2.text.find("1. Definitions").unwrap()).style.as_deref(), None);
 }

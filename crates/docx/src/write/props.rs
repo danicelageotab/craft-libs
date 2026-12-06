@@ -86,7 +86,7 @@ fn rfonts(w: &mut W, c: &CharProps) {
 
 /// `w:rPr` content (without the wrapper). Link and revision marks are not run properties.
 pub fn rpr_inner(w: &mut W, c: &CharProps) {
-    if let Some(s) = &c.style {
+    if let Some(s) = c.style.as_deref().or_else(|| c.link.as_ref().and(c.toc_hyperlink_style.as_deref())) {
         w.val("w:rStyle", s);
     }
     // Emit only explicit properties so absent values keep inheriting from the style chain.
@@ -109,7 +109,23 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     toggle(w, "w:webHidden", c.web_hidden);
     match c.color {
         Some(TextColor::Auto) => w.val("w:color", "auto"),
-        Some(TextColor::Rgb(rgb)) => w.val("w:color", &rgb.hex()),
+        Some(TextColor::Rgb(rgb)) => {
+            let hex = rgb.hex();
+            if let Some(tc) = c.color_theme.filter(|tc| tc.rgb.is_none_or(|r| r == rgb)) {
+                let tint = tc.tint.map(|v| format!("{v:02X}"));
+                let shade = tc.shade.map(|v| format!("{v:02X}"));
+                let mut attrs: Vec<(&str, &str)> = vec![("w:val", &hex), ("w:themeColor", tc.slot.ooxml())];
+                if let Some(t) = &tint {
+                    attrs.push(("w:themeTint", t));
+                }
+                if let Some(s) = &shade {
+                    attrs.push(("w:themeShade", s));
+                }
+                w.empty("w:color", &attrs);
+            } else {
+                w.val("w:color", &hex);
+            }
+        }
         None => {}
     }
     if let Some(s) = c.spacing {
@@ -213,7 +229,7 @@ fn east_asian_layout(w: &mut W, l: &EastAsianLayout) {
 
 /// Does `c` produce any `w:rPr` content (besides a tracked change)?
 pub fn has_rpr(c: &CharProps) -> bool {
-    !c.formatting().is_empty()
+    !c.formatting().is_empty() || (c.style.is_none() && c.link.is_some() && c.toc_hyperlink_style.is_some())
 }
 
 /// Attributes of a tracked change element: `w:id`, `w:author`, `w:date`.
