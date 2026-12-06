@@ -315,6 +315,7 @@ impl Reader<'_> {
                     "bottom" => VAlign::Bottom,
                     _ => VAlign::Top,
                 }),
+                row: c.child("w:trPr").map(props::trpr).filter(|r| *r != RowProps::default()),
             };
             if part == TablePart::WholeTable {
                 // The whole table's paragraph and run properties are the style's own; its
@@ -329,8 +330,14 @@ impl Reader<'_> {
                 if let Some(b) = c.child("w:tblPr").and_then(|p| p.child("w:tblBorders")) {
                     t.borders = Some(self.pc.table_borders(b));
                 }
-                if f.v_align.is_some() {
-                    t.regions.insert(part, PartFormat { v_align: f.v_align, ..PartFormat::default() });
+                if f.v_align.is_some() || f.row.is_some() {
+                    let entry = t.regions.entry(part).or_default();
+                    if f.v_align.is_some() {
+                        entry.v_align = f.v_align;
+                    }
+                    if f.row.is_some() {
+                        entry.row = f.row;
+                    }
                 }
             } else {
                 t.set_part(part, f);
