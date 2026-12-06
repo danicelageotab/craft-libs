@@ -115,7 +115,9 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
         a.push(("w:customStyle", "1"));
     }
     w.open("w:style", &a);
-    w.val("w:name", &file_style_name(if st.name.is_empty() { &st.id } else { &st.name }));
+    if !st.omit_name || (!st.name.is_empty() && st.name != st.id) {
+        w.val("w:name", &file_style_name(if st.name.is_empty() { &st.id } else { &st.name }));
+    }
     if let Some(b) = &st.based_on {
         w.val("w:basedOn", b);
     }
