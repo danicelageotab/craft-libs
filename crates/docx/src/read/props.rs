@@ -716,8 +716,16 @@ pub fn trpr(e: &El) -> RowProps {
                     _ => HeightRule::AtLeast,
                 };
             }
-            "w:tblHeader" => r.header = on_off(k),
-            "w:cantSplit" => r.cant_split = on_off(k),
+            "w:tblHeader" => {
+                let on = on_off(k);
+                r.header = on;
+                r.header_off = !on;
+            }
+            "w:cantSplit" => {
+                let on = on_off(k);
+                r.cant_split = on;
+                r.cant_split_off = !on;
+            }
             "w:gridBefore" => r.grid_before = k.attr("w:val").and_then(u32_of).unwrap_or(0).min(63),
             "w:gridAfter" => r.grid_after = k.attr("w:val").and_then(u32_of).unwrap_or(0).min(63),
             "w:wBefore" => r.w_before = gap_width(k),

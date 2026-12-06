@@ -27,6 +27,10 @@ pub struct Style {
     pub id: String,
     /// Display name (`Heading 1`).
     pub name: String,
+    /// Source DOCX style omitted `<w:name>` (optional per ECMA-376 §17.7.4.9). Keep it omitted on
+    /// save unless renamed so consumers such as LibreOffice do not reinterpret an unnamed style.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub omit_name: bool,
     pub kind: StyleKind,
     pub based_on: Option<String>,
     /// Style for the paragraph after this one (Enter at the end).

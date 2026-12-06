@@ -144,11 +144,14 @@ impl Reader<'_> {
                 // file did not declare one, and that synthetic style is not source provenance.
                 normal_is_default = Some(s.attr("w:default").is_none());
             }
-            let name = s.child_val("w:name").map(ui_style_name).unwrap_or_else(|| id.clone());
+            let raw_name = s.child_val("w:name");
+            let omit_name = raw_name.is_none();
+            let name = raw_name.map(ui_style_name).unwrap_or_else(|| id.clone());
             let r = |n: &str| s.child_val(n).filter(|v| !v.is_empty()).map(|v| self.pc.style_id(v));
             let mut st = Style {
                 id: id.clone(),
                 name,
+                omit_name,
                 kind,
                 based_on: r("w:basedOn").filter(|b| *b != id),
                 next: r("w:next"),
