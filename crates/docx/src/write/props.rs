@@ -638,9 +638,7 @@ pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
         tblprex(w, x);
     }
     let change = change.zip(r.fmt_change.as_ref());
-    let gaps = r.grid_before > 0 || r.grid_after > 0 || r.w_before.is_some() || r.w_after.is_some();
-    let rest = r.align.is_some() || r.hidden || r.cell_spacing.is_some() || r.header_off || r.cant_split_off;
-    if r.height.is_none() && !r.header && !r.cant_split && !gaps && !rest && change.is_none() {
+    if !has_trpr_inner(r) && change.is_none() {
         return;
     }
     w.open("w:trPr", &[]);
@@ -678,6 +676,22 @@ fn tblprex(w: &mut W, t: &TableProps) {
         margins(w, "w:tblCellMar", m);
     }
     w.close("w:tblPrEx");
+}
+
+/// Whether `trpr_inner` will emit at least one child inside `w:trPr`.
+pub fn has_trpr_inner(r: &RowProps) -> bool {
+    r.height.is_some()
+        || r.header
+        || r.cant_split
+        || r.header_off
+        || r.cant_split_off
+        || r.grid_before > 0
+        || r.grid_after > 0
+        || r.w_before.is_some()
+        || r.w_after.is_some()
+        || r.align.is_some()
+        || r.hidden
+        || r.cell_spacing.is_some()
 }
 
 /// The children of `w:trPr`, in the order ECMA-376 lists them (as Word writes them).

@@ -148,22 +148,23 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
     style_property_xml(wr, w, st);
     if let Some(t) = &st.table {
         table_style_tblpr(w, t);
-        if let Some(r) = &t.row {
+        if let Some(r) = t.row.as_ref().filter(|r| props::has_trpr_inner(r)) {
             w.open("w:trPr", &[]);
             props::trpr_inner(w, r);
             w.close("w:trPr");
         }
-        // The conditional formatting parts (ECMA-376 §17.7.6): paragraph and run properties,
-        // then cell borders, shading and vertical alignment. The whole table's text formatting
-        // is the style's own (above).
+        // The conditional formatting parts (ECMA-376 §17.7.6): paragraph, run, row, then cell
+        // properties (`CT_TblStylePr`: `w:pPr`, `w:rPr`, `w:tblPr`, `w:trPr`, `w:tcPr`). The
+        // whole table's text formatting is the style's own (above).
         for part in TablePart::ALL {
             let f = t.part(part);
             let ppr = ParaProps { align: f.align, ..ParaProps::default() };
             let has_rpr = props::has_rpr(&f.chr);
             // The whole table's borders are its table borders (`w:tblPr` above).
             let borders = f.borders.filter(|_| part != TablePart::WholeTable);
+            let has_tr = f.row.as_ref().is_some_and(props::has_trpr_inner);
             let has_tc = f.fill.is_some() || borders.is_some() || f.v_align.is_some();
-            if !has_rpr && !has_tc && f.align.is_none() {
+            if !has_rpr && !has_tr && !has_tc && f.align.is_none() {
                 continue;
             }
             w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
@@ -176,6 +177,11 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
                 w.open("w:rPr", &[]);
                 props::rpr_inner(w, &f.chr);
                 w.close("w:rPr");
+            }
+            if let Some(r) = f.row.as_ref().filter(|r| props::has_trpr_inner(r)) {
+                w.open("w:trPr", &[]);
+                props::trpr_inner(w, r);
+                w.close("w:trPr");
             }
             if has_tc {
                 w.open("w:tcPr", &[]);
