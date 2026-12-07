@@ -222,7 +222,10 @@ impl Writer<'_> {
             w.open("w:txbxContent", &[]);
             if self.written_boxes.insert(id) {
                 let blocks = part.blocks.clone();
+                let outer_moves = std::mem::take(&mut self.open_moves);
                 self.blocks(w, &blocks, rels, false, depth + 1);
+                self.move_ranges(w, &[]);
+                self.open_moves = outer_moves;
             } else {
                 w.empty("w:p", &[]);
             }

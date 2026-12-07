@@ -50,7 +50,7 @@ impl Scan {
         for e in parent.els() {
             match e.name.as_str() {
                 "w:p" => self.para(e, depth + 1),
-                "w:pPr" => {}
+                "w:pPr" | "w:txbxContent" | "w:drawing" | "w:pict" | "w:object" => {}
                 "w:moveFromRangeStart" | "w:moveFromRangeEnd" | "w:moveToRangeStart" | "w:moveToRangeEnd" => self.range(e),
                 "w:moveFrom" | "w:moveTo" if in_para => {
                     let side = usize::from(e.name == "w:moveTo");
@@ -189,7 +189,21 @@ fn run_text(e: &El, out: &mut String, depth: usize) {
 }
 
 impl Reader<'_> {
-    /// Pair the markerless moves of `body` before it is read (see the module docs).
+    /// Run `f` to read one story (`w:body`, `w:hdr`, `w:ftr`, `w:footnote`, `w:endnote`,
+    /// `w:comment`, `w:txbxContent`, …) with isolated move-range and markerless-move pairing state.
+    pub(super) fn with_story_moves<T>(&mut self, root: &El, f: impl FnOnce(&mut Self) -> T) -> T {
+        let outer_open = std::mem::take(&mut self.moves.open);
+        let outer_closed = std::mem::take(&mut self.moves.closed_here);
+        let outer_markerless = std::mem::take(&mut self.moves.markerless);
+        self.pair_markerless_moves(root);
+        let out = f(self);
+        self.moves.open = outer_open;
+        self.moves.closed_here = outer_closed;
+        self.moves.markerless = outer_markerless;
+        out
+    }
+
+    /// Pair the markerless moves of a story (`w:body`, `w:hdr`, `w:ftr`, …) before it is read.
     pub(super) fn pair_markerless_moves(&mut self, body: &El) {
         let mut scan = Scan { open: self.moves.open.clone().map(|o| o.into_iter().map(|(id, _)| id).collect()), ..Scan::default() };
         scan.blocks(body, false, 0);
@@ -198,11 +212,13 @@ impl Reader<'_> {
         for s in to.iter().filter(|s| !s.text.is_empty()) {
             dests.entry((&s.author, &s.date, &s.text)).or_default().push_back(s);
         }
-        for (n, s) in from.iter().enumerate().filter(|(_, s)| !s.text.is_empty()) {
+        for s in from.iter().filter(|s| !s.text.is_empty()) {
             if self.moves.seen.len() >= MAX_MOVES {
                 break;
             }
             let Some(d) = dests.get_mut(&(s.author.as_str(), s.date.as_str(), s.text.as_str())).and_then(VecDeque::pop_front) else { continue };
+            let n = self.moves.next_markerless;
+            self.moves.next_markerless += 1;
             let name = format!("{PROVISIONAL}{n}");
             for k in s.els.iter().chain(&d.els) {
                 self.moves.markerless.insert(*k, name.clone());
