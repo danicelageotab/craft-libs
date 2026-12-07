@@ -6,7 +6,7 @@ use craft_wordmodel::para::cap_alt;
 use craft_wordmodel::props::{
     Align, Border, BorderStyle, Borders, CellProps, CharProps, CombineBrackets, EastAsianLayout, HeightRule, Highlight, Kashida, LineSpacing, NumRef,
     ParaProps, ParagraphTextDirection, Rgb, RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextAlignment, TextColor,
-    TextDirection, ThemeFont, Underline, VAlign, VMerge, VertAlign,
+    TextDirection, ThemeColorRef, ThemeColorSlot, ThemeFont, Underline, VAlign, VMerge, VertAlign,
 };
 use craft_wordmodel::section::{
     Columns, DocGrid, DocGridType, LineNumberRestart, LineNumbering, MAX_CHAR_SPACE, MAX_GRID_PITCH, NotePos, NoteProps, NoteRestart, NumFormat,
@@ -14,7 +14,7 @@ use craft_wordmodel::section::{
 };
 
 use super::MAX_FONT_NAME;
-use super::drawing_color::adjust_lum;
+use crate::theme_color::{self, ColorMap};
 use crate::units::{int, line_multiple, measure, on_off, tw, tw_i16, tw_u16, u32_of};
 
 /// A text frame (`w:framePr` without a drop cap, ECMA-376 §17.3.1.11), sizes and offsets in
@@ -58,9 +58,7 @@ pub struct PropCtx {
     /// The theme's colour scheme (dk1, lt1, dk2, lt2, accent1..6, hlink, folHlink); empty when the
     /// package has none, and then `w:themeColor` falls back to the fixed colour.
     pub theme_colors: Vec<Rgb>,
-    /// `w:clrSchemeMapping`: the scheme slot each of text1, background1, text2, background2,
-    /// accent1..6, hyperlink and followedHyperlink uses. `None` = the default (same order).
-    pub color_map: Option<[usize; 12]>,
+    pub color_map: Option<ColorMap>,
     /// Style id renames (e.g. a localized default paragraph style id → `Normal`).
     pub alias: HashMap<String, String>,
     /// The theme's colours (for WordArt effects in theme colours).
@@ -196,44 +194,14 @@ impl PropCtx {
         by_script.or_else(|| named(cs)).unwrap_or_else(|| BIDI_THEME_FALLBACK_FONT.to_string())
     }
 
-    /// The theme colour `e` names in `attr` (`w:themeColor`, `w:themeFill`), through the colour
-    /// scheme mapping, with its `tint` or else its `shade` (hex bytes) applied to the HSL
-    /// luminance as Word does: given both, Word applies the tint alone (MS-OI29500 17.3.2.6 b,
-    /// 17.4.32 a). When given it supersedes the fixed colour; `None` leaves the fixed one.
-    fn theme_color_ref(&self, e: &El, attr: &str, tint: &str, shade: &str) -> Option<(Rgb, craft_wordmodel::props::ThemeColorRef)> {
-        use craft_wordmodel::props::{ThemeColorRef, ThemeColorSlot};
-        let slot_enum = ThemeColorSlot::from_ooxml(e.attr(attr)?)?;
-        let logical = |i: usize| self.color_map.and_then(|m| m.get(i).copied()).unwrap_or(i);
-        let slot = match slot_enum {
-            ThemeColorSlot::Dark1 => 0,
-            ThemeColorSlot::Light1 => 1,
-            ThemeColorSlot::Dark2 => 2,
-            ThemeColorSlot::Light2 => 3,
-            ThemeColorSlot::Text1 => logical(0),
-            ThemeColorSlot::Background1 => logical(1),
-            ThemeColorSlot::Text2 => logical(2),
-            ThemeColorSlot::Background2 => logical(3),
-            ThemeColorSlot::Accent1 => logical(4),
-            ThemeColorSlot::Accent2 => logical(5),
-            ThemeColorSlot::Accent3 => logical(6),
-            ThemeColorSlot::Accent4 => logical(7),
-            ThemeColorSlot::Accent5 => logical(8),
-            ThemeColorSlot::Accent6 => logical(9),
-            ThemeColorSlot::Hyperlink => logical(10),
-            ThemeColorSlot::FollowedHyperlink => logical(11),
-        };
-        let mut c = *self.theme_colors.get(slot)?;
+    /// The theme colour `e` names, with any tint or shade, supersedes the fixed colour.
+    fn theme_color_ref(&self, e: &El, attr: &str, tint: &str, shade: &str) -> Option<(Rgb, ThemeColorRef)> {
         let raw_byte = |a: &str| e.attr(a).and_then(|v| u8::from_str_radix(v.trim(), 16).ok());
-        let tint_b = raw_byte(tint);
-        let shade_b = raw_byte(shade);
-        if let Some(t) = tint_b {
-            let f = f64::from(t) / 255.0;
-            c = adjust_lum(c, |l| l * f + (1.0 - f));
-        } else if let Some(s) = shade_b {
-            let f = f64::from(s) / 255.0;
-            c = adjust_lum(c, |l| l * f);
-        }
-        Some((c, ThemeColorRef { slot: slot_enum, tint: tint_b, shade: shade_b, rgb: Some(c) }))
+        let mut reference =
+            ThemeColorRef { slot: ThemeColorSlot::from_ooxml(e.attr(attr)?)?, tint: raw_byte(tint), shade: raw_byte(shade), rgb: None };
+        let rgb = theme_color::resolve(reference, &self.theme_colors, self.color_map.as_ref())?;
+        reference.rgb = Some(rgb);
+        Some((rgb, reference))
     }
 
     fn theme_color(&self, e: &El, attr: &str, tint: &str, shade: &str) -> Option<Rgb> {

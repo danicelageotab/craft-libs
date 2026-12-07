@@ -1,16 +1,18 @@
 //! Property writers, in ECMA-376 schema element order.
 
 use craft_wordmodel::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, Kashida, LineSpacing, ParaProps, RowProps,
-    TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, ThemeFont, VAlign, VMerge, VertAlign,
+    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, Kashida, LineSpacing, ParaProps, Rgb,
+    RowProps, TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, ThemeColorRef, ThemeFont, VAlign, VMerge, VertAlign,
 };
 
+use crate::theme_color::{self, ColorMap};
 use crate::units::{n, twips};
 use crate::xml::W;
 
 thread_local! {
     /// The theme's (major, minor) Latin fonts of the document being saved, for [`latin_slot`].
     static THEME_FONTS: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+    static THEME_COLORS: std::cell::RefCell<Option<SavedThemeColors>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Holds the document's theme fonts while a package is written; restores the previous ones on
@@ -28,6 +30,30 @@ impl Drop for ThemeFontsGuard {
         let prev = self.0.take();
         THEME_FONTS.with(|t| *t.borrow_mut() = prev);
     }
+}
+
+struct SavedThemeColors {
+    palette: [Rgb; 12],
+    map: Option<ColorMap>,
+}
+
+/// The palette and logical mapping emitted in this package (nested writes get their own).
+pub(crate) struct ThemeColorsGuard(Option<SavedThemeColors>);
+
+impl ThemeColorsGuard {
+    pub(crate) fn set(palette: [Rgb; 12], map: Option<ColorMap>) -> Self {
+        Self(THEME_COLORS.with(|t| t.replace(Some(SavedThemeColors { palette, map }))))
+    }
+}
+
+impl Drop for ThemeColorsGuard {
+    fn drop(&mut self) {
+        THEME_COLORS.with(|t| *t.borrow_mut() = self.0.take());
+    }
+}
+
+fn theme_color_matches(reference: ThemeColorRef, rgb: Rgb) -> bool {
+    THEME_COLORS.with(|t| t.borrow().as_ref().is_some_and(|t| theme_color::resolve(reference, &t.palette, t.map.as_ref()) == Some(rgb)))
 }
 
 /// A Latin theme slot worth writing: it names `font` in the theme being saved. Otherwise (the
@@ -111,17 +137,18 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
         Some(TextColor::Auto) => w.val("w:color", "auto"),
         Some(TextColor::Rgb(rgb)) => {
             let hex = rgb.hex();
-            if let Some(tc) = c.color_theme.filter(|tc| tc.rgb.is_none_or(|r| r == rgb)) {
+            if let Some(tc) = c.matching_color_theme().filter(|&reference| theme_color_matches(reference, rgb)) {
                 let tint = tc.tint.map(|v| format!("{v:02X}"));
                 let shade = tc.shade.map(|v| format!("{v:02X}"));
-                let mut attrs: Vec<(&str, &str)> = vec![("w:val", &hex), ("w:themeColor", tc.slot.ooxml())];
-                if let Some(t) = &tint {
-                    attrs.push(("w:themeTint", t));
+                let mut attrs = [("w:val", hex.as_str()), ("w:themeColor", tc.slot.ooxml()), ("", ""), ("", "")];
+                let mut len = 2;
+                for (name, value) in [("w:themeTint", tint.as_deref()), ("w:themeShade", shade.as_deref())] {
+                    if let Some(value) = value {
+                        attrs[len] = (name, value);
+                        len += 1;
+                    }
                 }
-                if let Some(s) = &shade {
-                    attrs.push(("w:themeShade", s));
-                }
-                w.empty("w:color", &attrs);
+                w.empty("w:color", &attrs[..len]);
             } else {
                 w.val("w:color", &hex);
             }

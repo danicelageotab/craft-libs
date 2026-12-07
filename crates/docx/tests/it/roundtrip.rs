@@ -3345,14 +3345,55 @@ fn theme_color_attributes_round_trip_and_clear_on_edit() {
     assert!(out.contains(r#"w:themeColor="accent1" w:themeShade="BF""#), "{out}");
 
     // Editing the style's colour drops the stale theme reference on save.
-    if let Some(st) = Arc::make_mut(&mut doc.styles).styles.iter_mut().find(|s| s.id == "ThemeCaption") {
-        st.chr.color = Some(TextColor::Rgb(Rgb(0xFF, 0x00, 0x00)));
-    }
+    let sheet = Arc::make_mut(&mut doc.styles);
+    sheet.get_mut("ThemeCaption").unwrap().chr.color = Some(TextColor::Rgb(Rgb(0xFF, 0x00, 0x00)));
+    sheet.get_mut("ThemeShade").unwrap().chr.color = None;
     let edited = part_xml(&craft_docx::write(&doc).unwrap(), "word/styles.xml");
     let cap_start = edited.find(r#"w:styleId="ThemeCaption""#).unwrap();
     let cap_end = edited[cap_start..].find("</w:style>").unwrap();
     let cap_xml = &edited[cap_start..cap_start + cap_end];
     assert!(cap_xml.contains(r#"<w:color w:val="FF0000"/>"#) && !cap_xml.contains("themeColor"), "{cap_xml}");
+    let shade_start = edited.find(r#"w:styleId="ThemeShade""#).unwrap();
+    let shade_end = edited[shade_start..].find("</w:style>").unwrap();
+    assert!(!edited[shade_start..shade_start + shade_end].contains("<w:rPr"), "{edited}");
+}
+
+#[test]
+fn mapped_theme_color_round_trips_until_the_theme_changes() {
+    let plain = craft_docx::write(&Document::new()).unwrap();
+    let body = part_xml(&plain, "word/document.xml");
+    let run = r#"<w:p><w:r><w:rPr><w:color w:val="000000" w:themeColor="accent1" w:themeTint="80"/></w:rPr><w:t>mapped</w:t></w:r></w:p>"#;
+    let patched = replace_part(&plain, "word/document.xml", body.replace("<w:sectPr", &format!("{run}<w:sectPr")).as_bytes());
+    let settings = part_xml(&patched, "word/settings.xml").replace("</w:settings>", r#"<w:clrSchemeMapping w:accent1="accent2"/></w:settings>"#);
+    let patched = replace_part(&patched, "word/settings.xml", settings.as_bytes());
+    let mut doc = craft_docx::read(&patched).unwrap();
+    let color = |d: &Document| paras(d).into_iter().find(|p| p.text == "mapped").unwrap().props_of_char(0).color;
+    let imported = color(&doc);
+    assert!(imported.is_some());
+    let saved = craft_docx::write(&doc).unwrap();
+    let xml = part_xml(&saved, "word/document.xml");
+    assert!(xml.contains(r#"w:themeColor="accent1" w:themeTint="80""#), "{xml}");
+    assert_eq!(color(&craft_docx::read(&saved).unwrap()), imported);
+
+    let assert_fixed_color = |d: &Document| {
+        let saved = craft_docx::write(d).unwrap();
+        let xml = part_xml(&saved, "word/document.xml");
+        assert!(!xml.contains("w:themeColor="), "{xml}");
+        assert_eq!(color(&craft_docx::read(&saved).unwrap()), imported);
+    };
+    // Removing the original settings changes the mapping without changing the palette.
+    let original_key = "wordcraft:settings.orig";
+    let original_settings = doc.passthrough.remove(original_key).unwrap();
+    assert_fixed_color(&doc);
+    doc.passthrough.insert(original_key.into(), original_settings);
+
+    doc.settings.theme_colors[5] = Rgb(0xFF, 0, 0);
+    assert_fixed_color(&doc);
+    // A caller can construct a theme reference without an import-time RGB cache.
+    let block = doc.body.iter_mut().find(|b| b.as_para().is_some_and(|p| p.text == "mapped")).unwrap();
+    let Block::Para(p) = Arc::make_mut(block) else { panic!("expected mapped paragraph") };
+    p.runs[0].props.color_theme.as_mut().unwrap().rgb = None;
+    assert_fixed_color(&doc);
 }
 
 #[test]
