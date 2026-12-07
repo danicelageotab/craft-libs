@@ -50,7 +50,7 @@ impl Scan {
         for e in parent.els() {
             match e.name.as_str() {
                 "w:p" => self.para(e, depth + 1),
-                "w:pPr" => {}
+                "w:pPr" | "w:txbxContent" | "w:drawing" | "w:pict" | "w:object" => {}
                 "w:moveFromRangeStart" | "w:moveFromRangeEnd" | "w:moveToRangeStart" | "w:moveToRangeEnd" => self.range(e),
                 "w:moveFrom" | "w:moveTo" if in_para => {
                     let side = usize::from(e.name == "w:moveTo");
@@ -190,7 +190,7 @@ fn run_text(e: &El, out: &mut String, depth: usize) {
 
 impl Reader<'_> {
     /// Run `f` to read one story (`w:body`, `w:hdr`, `w:ftr`, `w:footnote`, `w:endnote`,
-    /// `w:comment`, …) with isolated move-range and markerless-move pairing state.
+    /// `w:comment`, `w:txbxContent`, …) with isolated move-range and markerless-move pairing state.
     pub(super) fn with_story_moves<T>(&mut self, root: &El, f: impl FnOnce(&mut Self) -> T) -> T {
         let outer_open = std::mem::take(&mut self.moves.open);
         let outer_closed = std::mem::take(&mut self.moves.closed_here);

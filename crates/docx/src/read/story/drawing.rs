@@ -688,9 +688,11 @@ impl Reader<'_> {
         let mut blocks = Blocks::new();
         // Shapes in the text aren't members of a group the box may be in.
         let group = self.group_fill.take();
-        self.read_blocks(&mut inner, content, rels, &mut blocks, self.chunks.depth);
+        self.with_story_moves(content, |r| {
+            r.read_blocks(&mut inner, content, rels, &mut blocks, r.chunks.depth);
+            r.flush_pending(&mut inner, &mut blocks);
+        });
         self.group_fill = group;
-        self.flush_pending(&mut inner, &mut blocks);
         self.doc.add_part(PartKind::TextBox, blocks)
     }
 }
