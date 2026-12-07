@@ -134,8 +134,10 @@ impl Reader<'_> {
             let mut sc = StoryCtx::default();
             let mut blocks = Blocks::new();
             self.current_note = Some((kind, id));
-            self.read_blocks(&mut sc, n, &rels, &mut blocks, self.chunks.depth);
-            self.flush_pending(&mut sc, &mut blocks);
+            self.with_story_moves(n, |r| {
+                r.read_blocks(&mut sc, n, &rels, &mut blocks, r.chunks.depth);
+                r.flush_pending(&mut sc, &mut blocks);
+            });
             self.current_note = None;
             if let Some(p) = self.doc.parts.get_mut(&id)
                 && !blocks.is_empty()
@@ -166,8 +168,10 @@ impl Reader<'_> {
         let mut sc = StoryCtx::default();
         let mut blocks = Blocks::new();
         self.in_note_sep = true;
-        self.read_blocks(&mut sc, n, rels, &mut blocks, self.chunks.depth);
-        self.flush_pending(&mut sc, &mut blocks);
+        self.with_story_moves(n, |r| {
+            r.read_blocks(&mut sc, n, rels, &mut blocks, r.chunks.depth);
+            r.flush_pending(&mut sc, &mut blocks);
+        });
         self.in_note_sep = false;
         if blocks.is_empty() {
             blocks.push(para_block(Paragraph::new()));
@@ -225,8 +229,10 @@ impl Reader<'_> {
             self.doc.comments.insert(id, Comment::default());
             let mut sc = StoryCtx::default();
             let mut blocks = Blocks::new();
-            self.read_blocks(&mut sc, c, &rels, &mut blocks, self.chunks.depth);
-            self.flush_pending(&mut sc, &mut blocks);
+            self.with_story_moves(c, |r| {
+                r.read_blocks(&mut sc, c, &rels, &mut blocks, r.chunks.depth);
+                r.flush_pending(&mut sc, &mut blocks);
+            });
             let part = self.doc.add_part(PartKind::Comment, blocks);
             self.doc.missing_pictures.part_names.insert(part, self.story.clone());
             if let Some(pid) = c.children("w:p").last().and_then(|p| p.attr("w14:paraId")) {

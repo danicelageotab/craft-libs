@@ -324,9 +324,10 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     if let Some(body) = root.child("w:body") {
         let mut sc = StoryCtx::default();
         let mut blocks = Blocks::new();
-        r.pair_markerless_moves(body);
-        r.read_blocks(&mut sc, body, &rels, &mut blocks, r.chunks.depth);
-        r.flush_pending(&mut sc, &mut blocks);
+        r.with_story_moves(body, |r| {
+            r.read_blocks(&mut sc, body, &rels, &mut blocks, r.chunks.depth);
+            r.flush_pending(&mut sc, &mut blocks);
+        });
         r.doc.body = blocks;
         unstyle_toc_links(&mut r.doc);
         toc_control_to_toc(&mut r.doc.body);
@@ -403,6 +404,8 @@ pub(crate) struct MoveCtx {
     /// Markerless `w:moveFrom` / `w:moveTo` elements paired into moves (see [`moves`]): each
     /// element's key and its move's provisional name.
     markerless: HashMap<usize, String>,
+    /// Next provisional id handed out by [`Reader::pair_markerless_moves`] across stories.
+    next_markerless: usize,
 }
 
 impl Reader<'_> {

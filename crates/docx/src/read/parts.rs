@@ -170,10 +170,12 @@ impl Reader<'_> {
         let mut blocks = Blocks::new();
         self.hf_depth += 1;
         let outer = std::mem::replace(&mut self.story, name);
-        self.read_blocks(&mut sc, &root, &rels, &mut blocks, self.chunks.depth);
+        self.with_story_moves(&root, |r| {
+            r.read_blocks(&mut sc, &root, &rels, &mut blocks, r.chunks.depth);
+            r.flush_pending(&mut sc, &mut blocks);
+        });
         self.story = outer;
         self.hf_depth = self.hf_depth.saturating_sub(1);
-        self.flush_pending(&mut sc, &mut blocks);
         if let Some(p) = self.doc.parts.get_mut(&id)
             && !blocks.is_empty()
         {
