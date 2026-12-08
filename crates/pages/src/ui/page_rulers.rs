@@ -62,6 +62,8 @@ pub struct VerticalRulerOutput {
     pub response: Response,
     /// A table row grip dragged ([`VerticalRuler::rows`]).
     pub row: Option<RowDrag>,
+    /// The screen rectangles of the ruler's interactive handles (table row grips) declared this pass.
+    pub handles: Vec<Rect>,
 }
 
 impl Outcome for VerticalRulerOutput {
@@ -145,12 +147,14 @@ pub struct VerticalRuler<'a> {
     #[prop]
     face: Option<RulerFace>,
     report: Option<RowDrag>,
+    handles: Vec<Rect>,
 }
 
 impl<'a> VerticalRuler<'a> {
     /// The ruler named `label` along `page`.
     pub fn new(label: impl Into<Label>, page: &'a PlacedPage) -> Self {
-        VerticalRuler { common: Common::new(), page, text: None, unit: DocUnit::points(), rows: &[], face: None, report: None }.label(label)
+        VerticalRuler { common: Common::new(), page, text: None, unit: DocUnit::points(), rows: &[], face: None, report: None, handles: Vec::new() }
+            .label(label)
     }
 
     /// Screen points per page point.
@@ -218,8 +222,11 @@ impl Component for VerticalRuler<'_> {
 
     fn parts(&mut self, rect: Rect, cx: &mut PartsCx<'_, Self>) {
         let handle = HitPriority::new(HitLevel::Handle, 1);
+        self.handles.clear();
         for (index, row) in self.rows.iter().enumerate() {
-            cx.part(GRIP.at(index as u64), self.grip_rect(rect, cx.style, *row))
+            let grip = self.grip_rect(rect, cx.style, *row);
+            self.handles.push(grip);
+            cx.part(GRIP.at(index as u64), grip)
                 .sense(Sense::DRAG)
                 .priority(handle)
                 .cursor(CursorIcon::ResizeVertical)
@@ -391,7 +398,7 @@ impl Component for VerticalRuler<'_> {
     }
 
     fn finish(self, cx: Cx<'_, Self>) -> VerticalRulerOutput {
-        VerticalRulerOutput { response: cx.response.clone(), row: self.report }
+        VerticalRulerOutput { response: cx.response.clone(), row: self.report, handles: self.handles }
     }
 }
 
@@ -407,7 +414,8 @@ pub struct PageRulersOutput {
 }
 
 /// The rulers around a page: the text ruler over the top band, the vertical ruler and the margin handles last, so
-/// their edges win. It shows no guides, no zero point and no units menu; `Rulers` is unchanged.
+/// their edges win over empty ruler strips while yielding to the rulers' indent, tab, column, gap, and row handles.
+/// It shows no guides, no zero point and no units menu; `Rulers` is unchanged.
 ///
 /// The text ruler counts from the text column's start edge and is cut to the page's width; the vertical ruler counts
 /// from the page's top and shades the margins. The strips are as thick as the canvas rulers' strips. Both rulers take
@@ -597,8 +605,12 @@ impl<'a> PageRulers<'a> {
         let vertical = vertical.show_at(ui, left_strip);
 
         let margins_label = Label::from(words.margins.fill(&[("name", label.as_str())]));
-        let margins =
-            MarginHandles::new(margins_label, page, edges).gutter(gutter).mirrored_even(mirrored_even).unit(unit.kind).show_at(ui, canvas_rect);
+        let margins = MarginHandles::new(margins_label, page, edges)
+            .gutter(gutter)
+            .mirrored_even(mirrored_even)
+            .unit(unit.kind)
+            .clear_of(ruler_out.handles.iter().chain(&vertical.handles).copied())
+            .show_at(ui, canvas_rect);
         PageRulersOutput { ruler: ruler_out, margins, row: vertical.row }
     }
 }

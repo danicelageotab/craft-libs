@@ -119,6 +119,16 @@ impl PartBuilder<'_> {
         self
     }
 
+    /// Cuts `holes` out of this part's hit shape, leaving those areas to whatever lies behind it while keeping the
+    /// part's bounds as they are.
+    pub fn excluding_rects(self, holes: Vec<Rect>) -> Self {
+        if !holes.is_empty() {
+            let shape = std::mem::replace(&mut self.decl.shape, HitShape::Rect(Rect::NOTHING));
+            self.decl.shape = HitShape::excluding_rects(shape, holes);
+        }
+        self
+    }
+
     /// The cursor while the pointer is over the part.
     pub fn cursor(self, cursor: impl Into<Cursor>) -> Self {
         self.decl.cursor = Some(cursor.into());

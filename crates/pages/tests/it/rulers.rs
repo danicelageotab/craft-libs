@@ -251,3 +251,69 @@ fn the_tab_selector_sits_in_the_canvas_corner_in_both_directions() {
         assert!(corner.get().contains_rect(selector), "{direction:?}: the selector {selector:?} lies outside the canvas's corner {:?}", corner.get());
     }
 }
+
+/// With default margins and zero indents, the paragraph indent markers sit on the page's margin edges. Dragging any
+/// indent marker (First Line Indent, Hanging Indent, Left Indent, Right Indent) moves the paragraph indent without
+/// moving the page margins; dragging the exposed part of a margin edge still moves the margin.
+#[trial]
+fn indent_markers_on_the_margin_edges_drag_indents_not_margins() {
+    let words = TextRulerWords::default();
+    let margin_words = MarginHandlesWords::default();
+    let make = || {
+        let edges = Rc::new(RefCell::new(PageEdges::new(Margins::uniform(72.0))));
+        let values = Rc::new(RefCell::new(RulerValues::default()));
+        let (shown_edges, shown_values) = (Rc::clone(&edges), Rc::clone(&values));
+        let mut fixture = Fixture::new(move |ui| {
+            let full = craft_ui::testing::stage(ui);
+            let page = demo_placed(1, pos2(full.min.x + PAGE_AT.0, full.min.y + PAGE_AT.1)).remove(0);
+            PageRulers::new("Rulers", &page, Bind::bound(&mut *shown_edges.borrow_mut()), Bind::bound(&mut *shown_values.borrow_mut()))
+                .unit(DocUnit::new(UnitKind::Inches, 96.0))
+                .show_at(ui, full);
+        });
+        fixture.room(vec2(900.0, 600.0));
+        fixture.settle();
+        (fixture, edges, values)
+    };
+
+    // Left Indent (bottom box) moves left_indent, leaves first_line_indent and left page margin intact.
+    let (mut fixture, edges, values) = make();
+    let left_indent = fixture.by_label(words.left_indent.as_str()).expect("Left Indent marker");
+    fixture.drag(&left_indent, vec2(36.0, 0.0));
+    assert!(values.borrow().left_indent > 0.0, "dragging Left Indent updates left_indent: {:?}", *values.borrow());
+    assert_eq!(values.borrow().first_line_indent, 0.0, "dragging Left Indent preserves relative first_line_indent");
+    assert_eq!(edges.borrow().margins.left, 72.0, "dragging Left Indent must not change the left page margin");
+
+    // Once the left indent markers have moved clear of the edge, Left Margin is draggable again.
+    let left_margin = fixture.by_label(margin_words.left.as_str()).expect("Left Margin edge");
+    fixture.drag(&left_margin, vec2(24.0, 0.0));
+    assert!(edges.borrow().margins.left > 72.0, "exposed Left Margin still moves the left page margin: {:?}", *edges.borrow());
+
+    // Hanging Indent (middle triangle) moves left_indent right while keeping first line at 0.
+    let (mut fixture, edges, values) = make();
+    let hanging = fixture.by_label(words.hanging_indent.as_str()).expect("Hanging Indent marker");
+    fixture.drag(&hanging, vec2(36.0, 0.0));
+    assert!(values.borrow().left_indent > 0.0, "dragging Hanging Indent updates left_indent: {:?}", *values.borrow());
+    assert!(values.borrow().first_line_indent < 0.0, "dragging Hanging Indent hangs the first line: {:?}", *values.borrow());
+    assert_eq!(edges.borrow().margins.left, 72.0, "dragging Hanging Indent must not change the left page margin");
+
+    // First Line Indent (top triangle) moves first_line_indent without moving left_indent or the left page margin.
+    let (mut fixture, edges, values) = make();
+    let first_line = fixture.by_label(words.first_line_indent.as_str()).expect("First Line Indent marker");
+    fixture.drag(&first_line, vec2(36.0, 0.0));
+    assert!(values.borrow().first_line_indent > 0.0, "dragging First Line Indent updates first_line_indent: {:?}", *values.borrow());
+    assert_eq!(values.borrow().left_indent, 0.0, "dragging First Line Indent leaves left_indent alone");
+    assert_eq!(edges.borrow().margins.left, 72.0, "dragging First Line Indent must not change the left page margin");
+
+    // Right Indent sits on the bottom of the right margin edge; dragging it moves right_indent, while dragging the
+    // upper part of the right margin edge still moves the right page margin.
+    let (mut fixture, edges, values) = make();
+    let right_indent = fixture.by_label(words.right_indent.as_str()).expect("Right Indent marker");
+    fixture.drag(&right_indent, vec2(-36.0, 0.0));
+    assert!(values.borrow().right_indent > 0.0, "dragging Right Indent updates right_indent: {:?}", *values.borrow());
+    assert_eq!(edges.borrow().margins.right, 72.0, "dragging Right Indent must not change the right page margin");
+
+    let right_margin = fixture.by_label(margin_words.right.as_str()).expect("Right Margin edge").rect;
+    let upper_edge = pos2(right_margin.center().x, right_margin.min.y + 2.0);
+    fixture.drag_at(upper_edge, vec2(-24.0, 0.0));
+    assert!(edges.borrow().margins.right > 72.0, "upper Right Margin still moves the right page margin: {:?}", *edges.borrow());
+}
