@@ -7,7 +7,9 @@
 //!   supplement of modern words it lacks (craft-i18n's `language-data/en-us/en-extra.txt`: `desktop`, `email`,
 //!   `download`…), with inflections (`-s`, `-es`, `-ed`, `-ing`, `-ly`, `'s`…), a user dictionary and ignore lists;
 //!   suggestions by edit distance. Grammar checks that are cheap and reliable: repeated words,
-//!   `a`/`an`, capital letter after a sentence end, spaces before punctuation, doubled spaces.
+//!   `a`/`an`, capital letter after a sentence end, spaces before punctuation, doubled spaces,
+//!   a verb that disagrees with its subject pronoun (`he go`, `they was`, `I is`) and
+//!   `could of`/`would of`/`should of`.
 //! - **Polish** ([`ProofLang::Pl`], module [`pl`]): spelling against the Hunspell `pl_PL`
 //!   dictionary installed on the system ([`hunspell`]; not bundled, so without it Polish has no
 //!   spelling marks), read by the affix engine ([`affix`]), suggestions tuned for Polish

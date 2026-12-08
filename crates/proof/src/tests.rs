@@ -528,6 +528,55 @@ fn ellipses_do_not_start_sentences() {
     }
 }
 
+/// GEOAPP-2030: a verb that disagrees with its subject pronoun, and `of` for `have` after a
+/// modal, are marked with the right form; the bare verbs and `were` that English allows after
+/// auxiliaries, causatives and the subjunctive are not.
+#[test]
+fn english_agreement_and_modal_of() {
+    let fixes = |text: &str| -> Vec<(String, String)> {
+        check_grammar(text)
+            .into_iter()
+            .filter(|i| i.message != "Capitalize the first word of a sentence")
+            .map(|i| (text[i.start..i.end].to_string(), i.suggestions.first().cloned().unwrap_or_default()))
+            .collect()
+    };
+    for (text, wrong, right) in [
+        ("He go to the store every day.", "go", "goes"),
+        ("She don’t like it.", "don’t", "doesn’t"),
+        ("It are broken.", "are", "is"),
+        ("They was late.", "was", "were"),
+        ("We is ready.", "is", "are"),
+        ("I is tired.", "is", "am"),
+        ("I has a car.", "has", "have"),
+        ("They wants more.", "wants", "want"),
+        ("When it work, we leave.", "work", "works"),
+        ("HE GO NOW.", "GO", "GOES"),
+        ("You could of told me.", "of", "have"),
+        ("We should Of known.", "Of", "Have"),
+    ] {
+        assert_eq!(fixes(text), [(wrong.to_string(), right.to_string())], "{text}");
+    }
+    for text in [
+        "Does he go there?",
+        "Can't she come today?",
+        "Let it go.",
+        "I saw it run away.",
+        "The people who wrote it have left.",
+        "I insist that he go.",
+        "If he were here, we would know.",
+        "As it were, nothing changed.",
+        "What I told you is true.",
+        "World War I is over.",
+        "He goes, she says, they want.",
+        "He need not worry.",
+        "He read it yesterday.",
+        "It looks like it.",
+        "The might of the army.",
+    ] {
+        assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
+    }
+}
+
 /// #40: saving merges in words another process saved, and leaves out the ones just removed.
 #[cfg_attr(not(craft_proof_data), ignore = "needs the Language data (CRAFT_I18N_DIR)")]
 #[test]
