@@ -109,25 +109,7 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
             w.empty("w:lnNumType", &refs);
         }
         page_number_type(w, s);
-        let c = &s.columns;
-        let count = c.count.clamp(1, 45);
-        let mut ca = vec![("w:space", twips(c.space.max(0.0))), ("w:num", n(count as i64))];
-        if c.separator {
-            ca.push(("w:sep", "1".into()));
-        }
-        let unequal = !c.widths.is_empty() && c.widths.len() == count as usize;
-        if unequal {
-            ca.push(("w:equalWidth", "0".into()));
-            let refs: Vec<(&str, &str)> = ca.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            w.open("w:cols", &refs);
-            for (cw, sp) in &c.widths {
-                w.empty("w:col", &[("w:w", &twips(cw.max(0.0))), ("w:space", &twips(sp.max(0.0)))]);
-            }
-            w.close("w:cols");
-        } else {
-            let refs: Vec<(&str, &str)> = ca.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            w.empty("w:cols", &refs);
-        }
+        columns(w, s);
         if let Some(count) = s.footnote_columns.filter(|count| *count > 0) {
             w.empty("w15:footnoteColumns", &[("w:val", &count.clamp(1, 45).to_string())]);
         }
@@ -202,6 +184,34 @@ fn page_number_type(w: &mut W, s: &SectionProps) {
     }
     let refs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     w.empty("w:pgNumType", &refs);
+}
+
+fn columns(w: &mut W, s: &SectionProps) {
+    let c = &s.columns;
+    let count = c.count.clamp(1, 45);
+    let mut ca = vec![("w:space", twips(c.space.max(0.0)))];
+    // ECMA-376 §17.6.4: `w:num` defaults to 1 when omitted. Word omits `w:num` on single-column
+    // sections (`<w:cols w:space="720"/>`), and validators such as USPTO Patent Center treat an
+    // explicit `w:num` attribute as multi-column layout.
+    if count > 1 {
+        ca.push(("w:num", n(count as i64)));
+    }
+    if c.separator {
+        ca.push(("w:sep", "1".into()));
+    }
+    let unequal = !c.widths.is_empty() && c.widths.len() == count as usize;
+    if unequal {
+        ca.push(("w:equalWidth", "0".into()));
+        let refs: Vec<(&str, &str)> = ca.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        w.open("w:cols", &refs);
+        for (cw, sp) in &c.widths {
+            w.empty("w:col", &[("w:w", &twips(cw.max(0.0))), ("w:space", &twips(sp.max(0.0)))]);
+        }
+        w.close("w:cols");
+    } else {
+        let refs: Vec<(&str, &str)> = ca.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        w.empty("w:cols", &refs);
+    }
 }
 
 /// The children of a `w:footnotePr` / `w:endnotePr` in schema order (`w:pos`, `w:numFmt`,
