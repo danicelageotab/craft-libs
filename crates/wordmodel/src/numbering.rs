@@ -48,6 +48,11 @@ pub struct Level {
     pub legal: bool,
     /// Paragraph style linked to this level (e.g. Heading 1 for outline numbering).
     pub style: Option<String>,
+    /// Word 2010 custom number format (`w:numFmt` `w:val="custom" w:format="0001, 0002, 0003, ..."`),
+    /// kept as read; `format` is the format the file gives as its fallback. The `[0001]` paragraph
+    /// numbering of patent specifications is one of these; label rendering is the application's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_format: Option<String>,
 }
 
 impl Default for Level {
@@ -66,6 +71,7 @@ impl Default for Level {
             tab: None,
             legal: false,
             style: None,
+            custom_format: None,
         }
     }
 }
@@ -307,12 +313,17 @@ impl Numbering {
         Some(nid)
     }
     /// Find an existing list whose first level matches `kind`, so consecutive bullet clicks reuse it.
+    /// A level with a custom number format (`[0001]` numbering) is never a built-in kind.
     pub fn find_kind(&self, kind: ListKind) -> Option<u32> {
         let want = levels_for(kind);
         let first = want.first()?;
         self.nums
             .iter()
-            .find(|n| self.abstract_of(n.id).and_then(|a| a.levels.first()).is_some_and(|l| l.format == first.format && l.text == first.text))
+            .find(|n| {
+                self.abstract_of(n.id)
+                    .and_then(|a| a.levels.first())
+                    .is_some_and(|l| l.format == first.format && l.text == first.text && l.custom_format.is_none())
+            })
             .map(|n| n.id)
     }
 }
@@ -514,6 +525,9 @@ fn render_label(numbering: &Numbering, num: u32, def: &Level, vals: &[u32; 9], s
 const MAX_LEVEL_TEXT: usize = 64;
 /// Labels stop growing once they pass this many bytes.
 const MAX_LABEL_BYTES: usize = 256;
+/// The longest custom number format (`w:format`) kept, in characters. Longer patterns are
+/// dropped whole (never truncated into a modified original).
+pub const MAX_CUSTOM_FORMAT: usize = 1024;
 
 #[cfg(test)]
 mod tests {
@@ -842,5 +856,18 @@ mod tests {
         assert_eq!(n.level(r, 0), Some(&own));
         let mut c = Counters::default();
         assert_eq!(c.next_label(&n, r, 0).unwrap().0, "Part V");
+    }
+
+    #[test]
+    fn find_kind_skips_a_list_with_a_custom_number_format() {
+        // A [0001] patent list falls back to the gallery's "1." shape; clicking Numbering must
+        // start a plain list rather than continue the patent paragraphs.
+        let mut n = Numbering::default();
+        let patent = n.add_list(ListKind::Numbered);
+        let aid = n.num(patent).unwrap().abstract_id;
+        n.abstracts.iter_mut().find(|a| a.id == aid).unwrap().levels[0].custom_format = Some("0001, 0002, 0003, ...".into());
+        assert_eq!(n.find_kind(ListKind::Numbered), None);
+        let plain = n.add_list(ListKind::Numbered);
+        assert_eq!(n.find_kind(ListKind::Numbered), Some(plain));
     }
 }
