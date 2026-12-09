@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | `ready` | app → host | `version`, `appVersion?`, `file?` (`true`: it reads a `File`/`Blob` in slices) |
 //! | `host` | host → app | `version`, `handoff?` (`true`: the host routes hand-offs) |
-//! | `open` | host → app | `name?`, and `bytes` or `file` + `size` |
+//! | `open` | host → app | `name?`, `sourceId?`, and `bytes` or `file` + `size` |
 //! | `attach-pdf` | host → app | `name`, `bytes`, `page` (from 1), `insertion` (`[x, y, z]`), `width`, `height` in drawing units |
 //! | `save` | app → host | `name`, `bytes`, `id?`, `saveAs?` |
 //! | `saved` | host → app | `id` |
@@ -50,6 +50,9 @@ pub const VERSION: &str = "1";
 
 /// Longest file name taken from a host or put in a message, in characters.
 pub const MAX_NAME_CHARS: usize = 255;
+
+/// Longest stable document identifier taken from a host (`open`'s `sourceId`), in UTF-8 bytes.
+pub const MAX_SOURCE_ID_BYTES: usize = 255;
 
 /// How a page hosts the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +168,18 @@ pub fn cleaned_name(raw: Option<&str>) -> Option<String> {
     Some(trimmed.chars().take(MAX_NAME_CHARS).collect())
 }
 
+/// A host-provided stable document identifier (for example a cloud storage file ID), trimmed and
+/// validated, or `None` when absent, blank, over [`MAX_SOURCE_ID_BYTES`] bytes, or containing
+/// control characters. Unlike [`cleaned_name`], an oversized or malformed ID is refused rather
+/// than truncated so distinct IDs can never collide on a shared prefix.
+pub fn cleaned_source_id(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_SOURCE_ID_BYTES || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
 /// Remember `next` before the send. A page host can, while that send is still
 /// running, report a different state; that later report must win. A failed send
 /// restores the previous state only when nothing else recorded one.
@@ -246,6 +261,28 @@ mod tests {
         assert_eq!(file_name(Some(&"a".repeat(MAX_NAME_CHARS)), "x").chars().count(), MAX_NAME_CHARS);
         assert_eq!(file_name(Some(&"a".repeat(MAX_NAME_CHARS + 1)), "x").chars().count(), MAX_NAME_CHARS);
         assert_eq!(file_name(Some(&"\u{1F4C4}".repeat(300)), "x"), "\u{1F4C4}".repeat(MAX_NAME_CHARS));
+    }
+
+    #[test]
+    fn host_source_ids_are_trimmed_bounded_and_never_truncated() {
+        assert_eq!(cleaned_source_id(None), None);
+        assert_eq!(cleaned_source_id(Some("")), None);
+        assert_eq!(cleaned_source_id(Some("   \t\n  ")), None);
+        assert_eq!(cleaned_source_id(Some("drive:synthetic-1")), Some("drive:synthetic-1".to_string()));
+        assert_eq!(cleaned_source_id(Some("  drive:abc_123  ")), Some("drive:abc_123".to_string()));
+        assert_eq!(cleaned_source_id(Some("drive:bad\0id")), None);
+        assert_eq!(cleaned_source_id(Some("drive:bad\nid")), None);
+        assert_eq!(cleaned_source_id(Some("drive:bad\tid")), None);
+        assert_eq!(cleaned_source_id(Some("drive:bad\u{1b}id")), None);
+        let exact = "x".repeat(MAX_SOURCE_ID_BYTES);
+        assert_eq!(cleaned_source_id(Some(&exact)), Some(exact));
+        let over = "x".repeat(MAX_SOURCE_ID_BYTES + 1);
+        assert_eq!(cleaned_source_id(Some(&over)), None);
+        let exact_utf8 = "€".repeat(MAX_SOURCE_ID_BYTES / 3);
+        assert_eq!(exact_utf8.len(), MAX_SOURCE_ID_BYTES);
+        assert_eq!(cleaned_source_id(Some(&exact_utf8)), Some(exact_utf8));
+        let over_utf8 = "€".repeat(MAX_SOURCE_ID_BYTES / 3 + 1);
+        assert_eq!(cleaned_source_id(Some(&over_utf8)), None);
     }
 
     #[test]
