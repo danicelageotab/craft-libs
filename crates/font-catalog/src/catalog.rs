@@ -586,19 +586,38 @@ impl Catalog {
 
     /// Start the first scan on a background thread, so the first lookup doesn't wait for all of
     /// it. Does nothing once it has started or run, or when no thread can be started (the first
-    /// lookup then scans).
+    /// lookup then scans). On platforms without thread support (such as `wasm32`), finishes
+    /// synchronously so [`Catalog::is_ready`] becomes `true`.
     pub fn scan_in_background(self: &Arc<Self>) {
         drop(self.start_background_scan());
     }
 
     /// [`Catalog::scan_in_background`], returning the thread it started, if it started one.
     pub(crate) fn start_background_scan(self: &Arc<Self>) -> Option<std::thread::JoinHandle<()>> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.start_background_scan_with(|_| Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "threads are unsupported on wasm32")))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.start_background_scan_with(|f| std::thread::Builder::new().name("font-catalog-scan".into()).spawn(f))
+        }
+    }
+
+    pub(crate) fn start_background_scan_with<F>(self: &Arc<Self>, spawn: F) -> Option<std::thread::JoinHandle<()>>
+    where
+        F: FnOnce(Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<std::thread::JoinHandle<()>>,
+    {
         if self.ready.get().is_some() || self.scanning.swap(true, Ordering::AcqRel) {
             return None;
         }
         let me = Arc::clone(self);
-        let thread = std::thread::Builder::new().name("font-catalog-scan".into()).spawn(move || me.background_scan());
-        if thread.is_err() {
+        let thread = spawn(Box::new(move || me.background_scan()));
+        if let Err(err) = &thread {
+            if err.kind() == std::io::ErrorKind::Unsupported {
+                self.background_scan();
+                return None;
+            }
             self.scanning.store(false, Ordering::Release);
         }
         thread.ok()

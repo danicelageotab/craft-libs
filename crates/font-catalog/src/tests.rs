@@ -661,3 +661,21 @@ fn adding_fonts_does_not_wait_for_the_installed_fonts() {
     assert_eq!(cat.rescan(), with_added - 1, "only the added face no installed file has was counted");
     assert!(cat.versions(&bold[0]).is_empty());
 }
+
+#[test]
+fn scan_in_background_finishes_synchronously_when_threads_are_unsupported() {
+    let cat = Arc::new(Catalog::new(FontEnv { os: Os::None, ..FontEnv::default() }).with_font_service(false));
+    cat.add_bytes(font(&spec("Web Sans", "Regular", 400)), Source::Bundled, &Limits::default()).unwrap();
+    assert!(!cat.is_ready(), "adding started no scan");
+
+    // Transient spawn failures leave the catalog unready and clear `scanning` for a retry.
+    let blocked = cat.start_background_scan_with(|_| Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "busy")));
+    assert!(blocked.is_none());
+    assert!(!cat.is_ready(), "transient thread spawn failure does not mark ready");
+
+    // Platforms without thread support (e.g. wasm32) finish synchronously so `is_ready()` becomes true.
+    let unsupported = cat.start_background_scan_with(|_| Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no threads")));
+    assert!(unsupported.is_none());
+    assert!(cat.is_ready(), "unsupported thread spawn must still finish the initial scan");
+    assert!(cat.families().iter().any(|f| f == "Web Sans"), "bundled font remains listed after synchronous scan");
+}
