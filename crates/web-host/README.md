@@ -14,7 +14,7 @@ The crate has three parts:
 |---|---|---|---|
 | `ready` | app → host | `version`, `appVersion?`, `file?` | the app can take a document; `file: true` means it reads a `File`/`Blob` in slices |
 | `host` | host → app | `version`, `handoff?` | what the host supports; `handoff: true` means it routes hand-offs |
-| `open` | host → app | `name?`, and `bytes` or `file` + `size` | open a document as File › Open would |
+| `open` | host → app | `name?`, `sourceId?`, and `bytes` or `file` + `size` | open a document as File › Open would |
 | `save` | app → host | `name`, `bytes`, `id?`, `saveAs?` | Save, Save As or Export: the host stores the file |
 | `saved` | host → app | `id` | the save with that `id` is stored; the app clears dirty |
 | `dirty` | app → host | `dirty` | unsaved changes appeared or went away |
@@ -38,8 +38,9 @@ Compatibility with the bridges shipped before this crate:
 #[cfg(target_arch = "wasm32")]
 if let Some(host) = craft_web_host::web::Host::connect("pdfcraft", &canvas) {
     host.listen(move |message| match message {
-        craft_web_host::web::Message::Open { name, data } => {
+        craft_web_host::web::Message::Open { name, source_id, data } => {
             // name: Option<String>, None when the host sent no usable name.
+            // source_id: Option<String>, optional stable host identifier (e.g. Drive file ID).
             // Check data.size() against the app's limit before copying it in.
         }
         craft_web_host::web::Message::Saved { id } => { /* clear dirty for that save */ }

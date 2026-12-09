@@ -14,7 +14,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast as _, JsValue};
 use web_sys::js_sys;
 
-use crate::{Inbox, Incoming, Mode, Outgoing, VERSION, cleaned_name, file_name, message_type};
+use crate::{Inbox, Incoming, Mode, Outgoing, VERSION, cleaned_name, cleaned_source_id, file_name, message_type};
 
 /// A file the host passes in, not yet copied into the app's memory: check its size first.
 pub enum FileData {
@@ -39,8 +39,9 @@ pub enum Message {
     /// What the host supports; `handoff`: it routes files the app hands off.
     Host { version: String, handoff: bool },
     /// Open a document as File › Open would. `name` is already cleaned ([`crate::cleaned_name`]); `None` when the page
-    /// sent no name or one that cleans to nothing.
-    Open { name: Option<String>, data: FileData },
+    /// sent no name or one that cleans to nothing. `source_id` is an optional stable identifier from the host
+    /// ([`crate::cleaned_source_id`]), for distinguishing documents that share a display name.
+    Open { name: Option<String>, source_id: Option<String>, data: FileData },
     /// Attach one PDF page to the current drawing without opening another document.
     /// Bytes stay a view until the app checks their length. Page numbers start at one.
     AttachPdf { name: String, bytes: js_sys::Uint8Array, page: u32, insertion: [f64; 3], width: f64, height: f64 },
@@ -236,7 +237,8 @@ fn read(kind: Incoming, data: &JsValue) -> Option<Message> {
         },
         Incoming::Open => {
             let name = cleaned_name(string(data, "name").as_deref());
-            Message::Open { name, data: file_data(data)? }
+            let source_id = cleaned_source_id(string(data, "sourceId").as_deref());
+            Message::Open { name, source_id, data: file_data(data)? }
         }
         Incoming::AttachPdf => {
             let FileData::Bytes(bytes) = file_data(data)? else { return None };
