@@ -311,6 +311,9 @@ pub struct TextRulerOutput {
     pub gap: Option<GapDrag>,
     /// The kind the tab selector was clicked to: the next kind, the previous one for a secondary click.
     pub kind: Option<TabAlign>,
+    /// The screen rectangles of the ruler's interactive handles (indent markers, tab stops, table column markers, and
+    /// draggable column gaps) declared this pass.
+    pub handles: Vec<Rect>,
 }
 
 impl Outcome for TextRulerOutput {
@@ -334,6 +337,7 @@ pub(super) struct Report {
     pub(super) column: Option<ColumnDrag>,
     pub(super) gap: Option<GapDrag>,
     pub(super) kind: Option<TabAlign>,
+    pub(super) handles: Vec<Rect>,
 }
 
 /// The style of the ruler: the strip's colours and the named sizes of its markers.
@@ -639,9 +643,12 @@ impl Component for TextRuler<'_> {
         let handle = HitPriority::new(HitLevel::Handle, MARKER_RANK);
         let below = HitPriority::new(HitLevel::Handle, GAP_RANK);
         cx.part(STRIP, layout.g.strip).sense(Sense::CLICK | Sense::DRAG).pointer_only("the Tabs dialog sets a stop by number");
+        self.report.handles.clear();
         for item in RulerItem::all(&values, self.model) {
+            let rect = layout.shapes.rect(&layout.g, item, &values);
+            self.report.handles.push(rect);
             let part = cx
-                .part(item.part(), layout.shapes.rect(&layout.g, item, &values))
+                .part(item.part(), rect)
                 .sense(Sense::DRAG | Sense::CLICK)
                 .priority(handle)
                 .cursor(craft_behavior::CursorIcon::ResizeHorizontal)
@@ -655,6 +662,7 @@ impl Component for TextRuler<'_> {
         }
         for (index, position) in self.columns.iter().enumerate() {
             let marker = layout.shapes.column_marker(layout.g.strip, layout.g.x(*position));
+            self.report.handles.push(marker);
             cx.part(COLUMN.at(index as u64), marker)
                 .sense(Sense::DRAG)
                 .priority(handle)
@@ -666,7 +674,9 @@ impl Component for TextRuler<'_> {
         }
         for (index, gap) in self.gaps.iter().enumerate().filter(|_| self.gaps_draggable) {
             for edge in [GapEdge::End, GapEdge::Start] {
-                cx.part(GAP.at(gap_part(index, edge)), layout.shapes.gap_edge(&layout.g, *gap, edge))
+                let edge_rect = layout.shapes.gap_edge(&layout.g, *gap, edge);
+                self.report.handles.push(edge_rect);
+                cx.part(GAP.at(gap_part(index, edge)), edge_rect)
                     .sense(Sense::DRAG)
                     .priority(below)
                     .cursor(craft_behavior::CursorIcon::ResizeHorizontal)
@@ -724,7 +734,7 @@ impl Component for TextRuler<'_> {
     }
 
     fn finish(self, cx: Cx<'_, Self>) -> TextRulerOutput {
-        let Report { picked, open_tabs_dialog, column, gap, kind } = self.report;
-        TextRulerOutput { edit: cx.edit_response(), picked, open_tabs_dialog, column, gap, kind }
+        let Report { picked, open_tabs_dialog, column, gap, kind, handles } = self.report;
+        TextRulerOutput { edit: cx.edit_response(), picked, open_tabs_dialog, column, gap, kind, handles }
     }
 }

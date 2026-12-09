@@ -60,6 +60,14 @@ pub enum HitShape {
         /// The discs cut out, each a centre and a radius.
         holes: Vec<(Pos2, f32)>,
     },
+    /// A shape with rectangles cut out of it: a part over a handle leaves the handle's box to the handle.
+    #[non_exhaustive]
+    ExcludingRects {
+        /// The shape the rectangles are cut out of.
+        shape: Box<HitShape>,
+        /// The rectangles cut out.
+        holes: Vec<Rect>,
+    },
 }
 
 impl HitShape {
@@ -95,11 +103,16 @@ impl HitShape {
         HitShape::Excluding { shape: Box::new(shape), holes }
     }
 
+    /// `shape` without the rectangles `holes`.
+    pub fn excluding_rects(shape: HitShape, holes: Vec<Rect>) -> HitShape {
+        HitShape::ExcludingRects { shape: Box::new(shape), holes }
+    }
+
     /// The smallest rectangle around the shape.
     pub fn bounds(&self) -> Rect {
         match self {
             HitShape::Rect(rect) | HitShape::OutsidePolygon { within: rect, .. } => *rect,
-            HitShape::Excluding { shape, .. } => shape.bounds(),
+            HitShape::Excluding { shape, .. } | HitShape::ExcludingRects { shape, .. } => shape.bounds(),
             HitShape::Circle { center, radius } => Rect::from_center_size(*center, Vec2::splat(radius * 2.0)),
             HitShape::Segment { a, b } => Rect::from_two_pos(*a, *b),
             HitShape::Polyline { points, .. } | HitShape::Polygon(points) => {
@@ -123,6 +136,9 @@ impl HitShape {
                 shape: Box::new(shape.translated(by)),
                 holes: holes.iter().map(|(center, radius)| (*center + by, *radius)).collect(),
             },
+            HitShape::ExcludingRects { shape, holes } => {
+                HitShape::ExcludingRects { shape: Box::new(shape.translated(by)), holes: holes.iter().map(|hole| hole.translate(by)).collect() }
+            }
         }
     }
 
@@ -161,6 +177,14 @@ impl HitShape {
                 };
                 HitShape::Excluding { shape: Box::new(shape.snapped(to_shape, within)), holes }
             }
+            (HitShape::ExcludingRects { shape, holes }, HitShape::ExcludingRects { shape: to_shape, holes: to_holes }) => {
+                let holes = if holes.len() == to_holes.len() {
+                    holes.iter().zip(to_holes).map(|(hole, to_hole)| rect(*hole, *to_hole)).collect()
+                } else {
+                    holes.clone()
+                };
+                HitShape::ExcludingRects { shape: Box::new(shape.snapped(to_shape, within)), holes }
+            }
             _ => self.clone(),
         }
     }
@@ -184,6 +208,7 @@ impl HitShape {
             }
             HitShape::OutsidePolygon { within, polygon } => within.contains(point) && !inside_polygon(point, polygon),
             HitShape::Excluding { shape, holes } => shape.hit_across(point, across) && !in_hole(holes, point),
+            HitShape::ExcludingRects { shape, holes } => shape.hit_across(point, across) && !in_rect_hole(holes, point),
             HitShape::Polygon(points) => {
                 let bounds = self.bounds();
                 let small = bounds.width() < across || bounds.height() < across;
@@ -207,6 +232,7 @@ impl HitShape {
             HitShape::Polygon(points) => inside_polygon(point, points),
             HitShape::OutsidePolygon { within, polygon } => within.contains(point) && !inside_polygon(point, polygon),
             HitShape::Excluding { shape, holes } => shape.hit(point) && !in_hole(holes, point),
+            HitShape::ExcludingRects { shape, holes } => shape.hit(point) && !in_rect_hole(holes, point),
         }
     }
 }
@@ -214,6 +240,11 @@ impl HitShape {
 /// Whether `point` lies inside one of the discs `holes`.
 fn in_hole(holes: &[(Pos2, f32)], point: Pos2) -> bool {
     holes.iter().any(|(center, radius)| center.distance(point) <= *radius)
+}
+
+/// Whether `point` lies inside one of the rectangles `holes`.
+fn in_rect_hole(holes: &[Rect], point: Pos2) -> bool {
+    holes.iter().any(|hole| hole.contains(point))
 }
 
 impl From<Rect> for HitShape {

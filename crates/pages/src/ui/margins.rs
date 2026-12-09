@@ -8,7 +8,7 @@ pub(crate) mod stories;
 use std::ops::RangeInclusive;
 
 use craft_behavior::kurbo::Point;
-use craft_behavior::{Axis, Metrics, PartKey, PressPhase};
+use craft_behavior::{Axis, Flow, Metrics, PartKey, PressPhase};
 use craft_ui::canvas::{RulerMargins, Rulers, readout};
 use craft_ui::contract::{
     Access, Bind, BindMut, Common, Component, Cx, Edit as _, EditResponse, Focus as _, MeasureCx, Outcome, PaintUi, PartsCx, Pointer as _, Props,
@@ -345,6 +345,7 @@ pub struct MarginHandles<'a> {
     /// The unit the drag readout and the AccessKit value show (the app's ruler unit).
     #[prop]
     unit: UnitKind,
+    clear: Vec<Rect>,
 }
 
 impl<'a> MarginHandles<'a> {
@@ -360,9 +361,17 @@ impl<'a> MarginHandles<'a> {
             snap: SNAP,
             min_text: MIN_TEXT,
             unit: UnitKind::Inches,
+            clear: Vec::new(),
         }
         .label(label)
         .ltr_axis()
+    }
+
+    /// Leaves `rects` (in screen coordinates) to whatever lies behind the margin handles: ruler indent markers, tab
+    /// stops, table column markers, and row grips that sit on a margin edge keep their pointer hits.
+    pub fn clear_of(mut self, rects: impl IntoIterator<Item = Rect>) -> Self {
+        self.clear.extend(rects);
+        self
     }
 
     /// The margin bands of the page as document ranges along the x axis and along the y axis, for `Rulers::margins`;
@@ -458,8 +467,10 @@ impl Component for MarginHandles<'_> {
         let (grab, strip) = (cx.style.grab, cx.style.strip);
         let words = cx.words::<MarginHandlesWords>();
         for &visible in self.edges_shown() {
-            divider::declare_focusing(cx, rect, EDGE, visible.index(), &self.divider(&rules, visible, rect, (grab, strip)))
-                .tooltip(visible.name(&words).clone());
+            let divider = self.divider(&rules, visible, rect, (grab, strip));
+            let physical = Flow::new(rect, cx.flow.is_rtl()).to_physical(divider.bar);
+            let holes: Vec<Rect> = self.clear.iter().map(|&hole| hit_rect(hole, grab)).filter(|hole| hole.intersects(physical)).collect();
+            divider::declare_focusing(cx, rect, EDGE, visible.index(), &divider).excluding_rects(holes).tooltip(visible.name(&words).clone());
         }
     }
 
@@ -572,4 +583,10 @@ impl Outcome for MarginHandlesOutput {
     fn story_facts(&self) -> craft_ui::testing::StoryOutput {
         self.edit.story_facts()
     }
+}
+
+/// `rect` grown to at least `across` on both axes, matching `HitShape`'s pointer target floor.
+fn hit_rect(rect: Rect, across: f32) -> Rect {
+    let grow = Vec2::new((across - rect.width()).max(0.0), (across - rect.height()).max(0.0)) / 2.0;
+    rect.expand2(grow)
 }
