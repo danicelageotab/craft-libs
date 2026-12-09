@@ -547,6 +547,7 @@ fn english_agreement_and_modal_of() {
         ("They was late.", "was", "were"),
         ("We is ready.", "is", "are"),
         ("I is tired.", "is", "am"),
+        ("When I is tired.", "is", "am"),
         ("I has a car.", "has", "have"),
         ("They wants more.", "wants", "want"),
         ("When it work, we leave.", "work", "works"),
@@ -572,6 +573,13 @@ fn english_agreement_and_modal_of() {
         "He read it yesterday.",
         "It looks like it.",
         "The might of the army.",
+        "You and I are friends.",
+        "Alice, Bob, and I are ready.",
+        "My friend and I were late.",
+        "John and she are coming.",
+        "Mary and he work together.",
+        "We would of course be happy to help.",
+        "You should of course verify this.",
     ] {
         assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
     }
@@ -597,6 +605,7 @@ fn english_phrase_rules() {
         ("You should have ate first.", "ate", "eaten"),
         ("The team has went home.", "went", "gone"),
         ("When I seen it, I left.", "seen", "saw"),
+        ("If I seen it, I would know.", "seen", "saw"),
         ("It would help if I brung my own bags.", "brung", "brought"),
         ("The cashier scanned my groceries very quick.", "quick", "quickly"),
         ("He drove careful, and we arrived.", "careful", "carefully"),
@@ -644,6 +653,23 @@ fn english_phrase_rules() {
         "The might of the army.",
         "In May of 2020 we moved.",
         "They had Drew come over.",
+        "The wheels on one of the cars are flat.",
+        "The bugs in the list of defects are fixed.",
+        "People who know one of the managers are invited.",
+        "John and one of his friends are coming.",
+        "What she had went to charity.",
+        "What the team had grew over time.",
+        "Tier I known issues are listed below.",
+        "Part I written by Alice.",
+        "The car started to slow.",
+        "I ordered something quick.",
+        "I never expected anything so slow.",
+        "We accepted the bad.",
+        "They ranked them from fast to slow.",
+        "Focus on cause, not effect.",
+        "Early on it's hard to tell.",
+        "From now on it's up to you.",
+        "Once it's over it's easy.",
     ] {
         assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
     }

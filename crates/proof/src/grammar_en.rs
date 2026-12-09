@@ -266,9 +266,13 @@ fn agreeing_verb(subject: &str, verb: &str, before_word: Option<&str>) -> Option
     let v = verb.to_lowercase().replace('’', "'");
     let before = before_word.map(|b| b.to_lowercase().replace('’', "'"));
     let bare_allowed = before.as_deref().is_some_and(|b| b.ends_with("n't") || BARE_VERB_AFTER.contains(&b));
+    // Compound subjects (`You and I are`, `John and she work`) take plural verbs, not singular.
+    let compound = matches!(before.as_deref(), Some("and" | "or" | "nor"));
+    let roman_i = before_word.is_some_and(|b| b.chars().next().is_some_and(char::is_uppercase))
+        && !before.as_deref().is_some_and(|b| CLAUSE_START.contains(&b) || SUBORDINATORS.contains(&b));
     let base_of = |v: &str| VERBS.iter().find(|(_, third)| *third == v).map(|(base, _)| *base);
     let fixed = match subject.to_lowercase().as_str() {
-        "he" | "she" | "it" if !bare_allowed => {
+        "he" | "she" | "it" if !bare_allowed && !compound => {
             if subject.eq_ignore_ascii_case("it") && !before.as_deref().is_none_or(|b| CLAUSE_START.contains(&b)) {
                 return None;
             }
@@ -284,8 +288,9 @@ fn agreeing_verb(subject: &str, verb: &str, before_word: Option<&str>) -> Option
                 _ => VERBS.iter().find(|(base, _)| *base == v).map(|(_, third)| *third),
             }
         }
-        // `I` after a capitalized word is often a numeral (`World War I`, `Type I`).
-        "i" if subject == "I" && !before_word.is_some_and(|b| b.chars().next().is_some_and(char::is_uppercase)) => match v.as_str() {
+        // `I` after a capitalized non-conjunction word is often a numeral (`World War I`, `Type I`),
+        // but `When I` / `If I` at sentence start is the pronoun.
+        "i" if subject == "I" && !compound && !roman_i => match v.as_str() {
             "is" | "are" => Some("am"),
             "has" => Some("have"),
             "does" => Some("do"),
@@ -480,8 +485,18 @@ fn is_plural(w: &str) -> bool {
 /// `of`. Read: the plural (after a determiner and at most one more word), up to two phrases such
 /// as `on my cart`, then the verb, all in one phrase.
 fn quantity_agreement(w: &Words, i: usize) -> Option<Issue> {
-    let head = w.is(i, &["one", "each", "either", "neither"]) || (w.is(i, COLLECTIONS) && DETERMINERS.contains(&w.prev(i)));
-    if !head || w.next(i) != "of" {
+    let start = if w.is(i, &["one", "each", "either", "neither"]) {
+        if matches!(w.prev(i), "only" | "just") { i - 1 } else { i }
+    } else if w.is(i, COLLECTIONS) && DETERMINERS.contains(&w.prev(i)) {
+        i - 1
+    } else {
+        return None;
+    };
+    // Only when this phrase starts the subject, not inside a preposition (`the wheels on one of
+    // the cars are`), after a verb (`people who know one of the managers are`), or after `and`
+    // (`John and one of his friends are`).
+    let subject_start = (w.starts_clause(start) && !matches!(w.prev(start), "and" | "or" | "nor")) || w.prev(start) == "that";
+    if !subject_start || w.next(i) != "of" {
         return None;
     }
     let mut j = w.step(i + 1)?;
@@ -572,7 +587,8 @@ fn has_subject_before(w: &Words, i: usize) -> bool {
         return true;
     }
     let Some(s) = i.checked_sub(1).filter(|&s| w.joined(s)) else { return false };
-    (w.is(s, SUBJECT_PRONOUNS) && w.starts_clause(s)) || (s > 0 && w.joined(s - 1) && w.is(s - 1, DETERMINERS) && w.starts_clause(s - 1))
+    (w.is(s, SUBJECT_PRONOUNS) && w.starts_clause(s) && w.prev(s) != "what")
+        || (s > 0 && w.joined(s - 1) && w.is(s - 1, DETERMINERS) && w.starts_clause(s - 1) && w.prev(s - 1) != "what")
 }
 
 /// `has went`, `should have ate`, `I've saw`: after `have` the past participle, not the simple past.
@@ -599,13 +615,17 @@ const BEFORE_INVERTED_SUBJECT: &[&str] = &["am", "is", "are", "was", "were", "be
 /// `I seen it`, `they done it`: a past participle with no `have` before it.
 fn participle_without_have(w: &Words, i: usize) -> Option<Issue> {
     let subject = w.low(i);
-    let pronoun = matches!(subject, "he" | "she" | "we" | "they") || w.word(i) == "I" || (subject == "you" && w.starts_clause(i));
+    let roman_i = i > 0
+        && w.joined(i - 1)
+        && w.word(i - 1).chars().next().is_some_and(char::is_uppercase)
+        && !(w.is(i - 1, CLAUSE_START) || w.is(i - 1, SUBORDINATORS));
+    let pronoun = matches!(subject, "he" | "she" | "we" | "they") || (w.word(i) == "I" && !roman_i) || (subject == "you" && w.starts_clause(i));
     if !pronoun {
         return None;
     }
     let before = w.prev(i);
     let contracted = ["n't", "'s", "'re", "'ve", "'d", "'ll", "'m"].iter().any(|c| before.ends_with(c));
-    if contracted || BARE_VERB_AFTER.contains(&before) || MODALS.contains(&before) || BEFORE_INVERTED_SUBJECT.contains(&before) {
+    if contracted || matches!(before, "have" | "has" | "had") || MODALS.contains(&before) || BEFORE_INVERTED_SUBJECT.contains(&before) {
         return None;
     }
     let j = w.step(i)?;
@@ -762,6 +782,10 @@ const NOT_ACTION: &[&str] = &[
     "as",
     "out",
     "not",
+    "something",
+    "anything",
+    "nothing",
+    "everything",
 ];
 
 fn is_past_verb(w: &str) -> bool {
@@ -780,6 +804,12 @@ fn adverb_for_action(w: &Words, i: usize) -> Option<Issue> {
     let mut k = i;
     if INTENSIFIERS.contains(&w.prev(k)) {
         k -= 1;
+    }
+    // Not an infinitive (`started to slow`), preposition object (`from fast to slow`), or noun
+    // (`accepted the bad`).
+    let before = w.prev(k);
+    if DETERMINERS.contains(&before) || PREPOSITIONS.contains(&before) || before == "to" {
+        return None;
     }
     for _ in 0..4 {
         k = k.checked_sub(1).filter(|&k| w.joined(k))?;
@@ -926,13 +956,56 @@ fn theyre_for_there(w: &Words, i: usize) -> bool {
         && (w.ends_clause(i) || matches!(w.next(i), "by" | "on" | "at" | "near" | "next" | "with"))
 }
 
+/// `it's` where the possessive `its` is meant, staying quiet when `on`/`over`/`through` ends an
+/// earlier adverbial phrase (`early on it's hard`, `from now on it's up to you`, `once it's over
+/// it's easy`) or when the next word can only follow `it is`/`it has`.
+fn its_for_contraction(w: &Words, i: usize, prev: &str, next: &str) -> bool {
+    if next == "own" {
+        return true;
+    }
+    if !BEFORE_ITS.contains(&prev) {
+        return false;
+    }
+    if matches!(
+        next,
+        "a" | "an"
+            | "the"
+            | "not"
+            | "been"
+            | "going"
+            | "getting"
+            | "too"
+            | "so"
+            | "up"
+            | "still"
+            | "just"
+            | "already"
+            | "almost"
+            | "here"
+            | "there"
+            | "about"
+            | "done"
+            | "ready"
+    ) {
+        return false;
+    }
+    let prev2 = i.checked_sub(1).map_or("", |p| w.prev(p));
+    if prev == "on" && matches!(prev2, "now" | "early" | "later" | "further" | "moving" | "going" | "coming") {
+        return false;
+    }
+    if matches!(prev, "over" | "through") && matches!(prev2, "it's" | "is" | "was" | "are" | "were") {
+        return false;
+    }
+    true
+}
+
 /// Words often confused with one that sounds the same, where the words around them tell which
 /// one is meant: `lost it's connection`, `their going to`, `over they're`, `your welcome`,
 /// `more then ever`, `will effect morale`, `the principle reason`.
 fn confused_word(w: &Words, i: usize) -> Option<Issue> {
     let (prev, next) = (w.prev(i), w.next(i));
     let (fix, message) = match w.low(i) {
-        "it's" if next == "own" || BEFORE_ITS.contains(&prev) => ("its", "Use \"its\" for something belonging to it"),
+        "it's" if its_for_contraction(w, i, prev, next) => ("its", "Use \"its\" for something belonging to it"),
         "its" if matches!(next, "a" | "an" | "the" | "been" | "not") => ("it's", "Use \"it's\" for \"it is\" or \"it has\""),
         "your" if matches!(next, "a" | "an" | "the" | "not") || (next == "welcome" && w.ends_clause(i + 1)) => {
             ("you're", "Use \"you're\" for \"you are\"")
@@ -945,7 +1018,7 @@ fn confused_word(w: &Words, i: usize) -> Option<Issue> {
         "than" if matches!(prev, "since" | "until" | "till" | "back" | "by") => ("then", "Use \"then\" for a time"),
         "affect" if BEFORE_EFFECT.contains(&prev) => ("effect", "Use \"effect\" for the result; \"affect\" is the verb"),
         "affects" if BEFORE_EFFECT.contains(&prev) => ("effects", "Use \"effect\" for the result; \"affect\" is the verb"),
-        "effect" if BEFORE_AFFECT.contains(&prev) && !EFFECT_OBJECTS.contains(&next) => {
+        "effect" if BEFORE_AFFECT.contains(&prev) && !EFFECT_OBJECTS.contains(&next) && !w.ends_clause(i) => {
             ("affect", "Use \"affect\" for the verb; \"effect\" is the result")
         }
         "principle" if AFTER_PRINCIPAL.contains(&next) => ("principal", "Use \"principal\" for \"main\""),
@@ -957,7 +1030,7 @@ fn confused_word(w: &Words, i: usize) -> Option<Issue> {
 /// `could of`, `should of`, `you must of`: `have` after a modal. `might`, `must` and `may` only
 /// after a pronoun, as they are also nouns (`the might of the army`, `May of 2020`).
 fn modal_of(w: &Words, i: usize) -> Option<Issue> {
-    if w.next(i) != "of" {
+    if w.next(i) != "of" || w.next(i + 1) == "course" {
         return None;
     }
     let modal = match w.low(i) {
