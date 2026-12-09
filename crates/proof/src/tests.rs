@@ -528,6 +528,232 @@ fn ellipses_do_not_start_sentences() {
     }
 }
 
+/// GEOAPP-2030: a verb that disagrees with its subject pronoun, and `of` for `have` after a
+/// modal, are marked with the right form; the bare verbs and `were` that English allows after
+/// auxiliaries, causatives and the subjunctive are not.
+#[test]
+fn english_agreement_and_modal_of() {
+    let fixes = |text: &str| -> Vec<(String, String)> {
+        check_grammar(text)
+            .into_iter()
+            .filter(|i| i.message != "Capitalize the first word of a sentence")
+            .map(|i| (text[i.start..i.end].to_string(), i.suggestions.first().cloned().unwrap_or_default()))
+            .collect()
+    };
+    for (text, wrong, right) in [
+        ("He go to the store every day.", "go", "goes"),
+        ("She don’t like it.", "don’t", "doesn’t"),
+        ("It are broken.", "are", "is"),
+        ("They was late.", "was", "were"),
+        ("We is ready.", "is", "are"),
+        ("I is tired.", "is", "am"),
+        ("When I is tired.", "is", "am"),
+        ("I has a car.", "has", "have"),
+        ("They wants more.", "wants", "want"),
+        ("When it work, we leave.", "work", "works"),
+        ("HE GO NOW.", "GO", "GOES"),
+        ("You could of told me.", "of", "have"),
+        ("We should Of known.", "Of", "Have"),
+    ] {
+        assert_eq!(fixes(text), [(wrong.to_string(), right.to_string())], "{text}");
+    }
+    for text in [
+        "Does he go there?",
+        "Can't she come today?",
+        "Let it go.",
+        "I saw it run away.",
+        "The people who wrote it have left.",
+        "I insist that he go.",
+        "If he were here, we would know.",
+        "As it were, nothing changed.",
+        "What I told you is true.",
+        "World War I is over.",
+        "He goes, she says, they want.",
+        "He need not worry.",
+        "He read it yesterday.",
+        "It looks like it.",
+        "The might of the army.",
+        "You and I are friends.",
+        "Alice, Bob, and I are ready.",
+        "My friend and I were late.",
+        "John and she are coming.",
+        "Mary and he work together.",
+        "We would of course be happy to help.",
+        "You should of course verify this.",
+    ] {
+        assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
+    }
+}
+
+/// GEOAPP-2030 review: the reporter's examples and storytold/wordcraft#4150's are marked with
+/// the right word, and sentences where the same words are right stay quiet.
+#[test]
+fn english_phrase_rules() {
+    let fixes = |text: &str| -> Vec<(String, String)> {
+        check_grammar(text)
+            .into_iter()
+            .filter(|i| i.message != "Capitalize the first word of a sentence")
+            .map(|i| (text[i.start..i.end].to_string(), i.suggestions.first().cloned().unwrap_or_default()))
+            .collect()
+    };
+    for (text, wrong, right) in [
+        ("One of the wheels on my cart were squeaking.", "were", "was"),
+        ("Each of the engineers have completed the review.", "have", "has"),
+        ("Neither of them are ready.", "are", "is"),
+        ("The list of defects are attached to the ticket.", "are", "is"),
+        ("She has went through every regression test twice.", "went", "gone"),
+        ("You should have ate first.", "ate", "eaten"),
+        ("The team has went home.", "went", "gone"),
+        ("When I seen it, I left.", "seen", "saw"),
+        ("If I seen it, I would know.", "seen", "saw"),
+        ("It would help if I brung my own bags.", "brung", "brought"),
+        ("The cashier scanned my groceries very quick.", "quick", "quickly"),
+        ("He drove careful, and we arrived.", "careful", "carefully"),
+        ("The server lost it’s connection during the test.", "it’s", "its"),
+        ("Its a good idea.", "Its", "It's"),
+        ("Their going to submit the report tomorrow.", "Their", "They're"),
+        ("Their are three files.", "Their", "There"),
+        ("Please put the boxes over they're by the door.", "they're", "there"),
+        ("Your welcome!", "Your", "You're"),
+        ("It is faster then ever.", "then", "than"),
+        ("Take the bus rather then the train.", "then", "than"),
+        ("Back than, nobody knew.", "than", "then"),
+        ("The new policy will effect employee morale.", "effect", "affect"),
+        ("It had a positive affect on sales.", "affect", "effect"),
+        ("The principle reason for the delay was a failed build.", "principle", "principal"),
+        ("You must of seen it.", "of", "have"),
+    ] {
+        assert_eq!(fixes(text), [(wrong.to_string(), right.to_string())], "{text}");
+    }
+    for text in [
+        "Which one of the girls do you like?",
+        "One of the reasons people are leaving is the cost.",
+        "The car he had broke down yesterday.",
+        "We have saw blades in stock.",
+        "Have you seen it?",
+        "Is he gone?",
+        "I want you gone.",
+        "They run every day.",
+        "The checkout seemed very quick.",
+        "I found the checkout very quick.",
+        "Read it out loud.",
+        "He said it loud and clear.",
+        "The room went quiet.",
+        "The milk went bad.",
+        "It was too bad.",
+        "The dog wagged its tail.",
+        "For what it's worth, it's fine.",
+        "Their house is big.",
+        "When it's over they're leaving.",
+        "Your welcome message is ready.",
+        "If it gets bigger then we stop.",
+        "The policy will effect change.",
+        "How will it affect us?",
+        "It is a matter of principle.",
+        "The might of the army.",
+        "In May of 2020 we moved.",
+        "They had Drew come over.",
+        "The wheels on one of the cars are flat.",
+        "The bugs in the list of defects are fixed.",
+        "People who know one of the managers are invited.",
+        "John and one of his friends are coming.",
+        "What she had went to charity.",
+        "What the team had grew over time.",
+        "Tier I known issues are listed below.",
+        "Part I written by Alice.",
+        "The car started to slow.",
+        "I ordered something quick.",
+        "I never expected anything so slow.",
+        "We accepted the bad.",
+        "They ranked them from fast to slow.",
+        "Focus on cause, not effect.",
+        "Early on it's hard to tell.",
+        "From now on it's up to you.",
+        "Once it's over it's easy.",
+    ] {
+        assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
+    }
+}
+
+/// GEOAPP-2030 R1 review: sentences where the phrase rules' words are right stay quiet, and the
+/// rules still mark the mistakes next to them.
+#[test]
+fn english_phrase_rules_stay_quiet_where_the_words_are_right() {
+    let fixes = |text: &str| -> Vec<(String, String)> {
+        check_grammar(text)
+            .into_iter()
+            .filter(|i| i.message != "Capitalize the first word of a sentence")
+            .map(|i| (text[i.start..i.end].to_string(), i.suggestions.first().cloned().unwrap_or_default()))
+            .collect()
+    };
+    for (text, wrong, right) in [
+        ("The layoffs will effect the employees.", "effect", "affect"),
+        ("I think their going to win.", "their", "they're"),
+        ("It went further then expected.", "then", "than"),
+        ("Anything other then this is fine.", "then", "than"),
+        ("The bank lost it's license.", "it's", "its"),
+    ] {
+        assert_eq!(fixes(text), [(wrong.to_string(), right.to_string())], "{text}");
+    }
+    for text in [
+        "Is the updated build slow?",
+        "Was the cached response slow?",
+        "Are embedded systems slow?",
+        "This makes automated builds very slow.",
+        "They marked the block bad.",
+        "All of it's gone.",
+        "None of it's true.",
+        "Most of it's working.",
+        "The rest of it's gone.",
+        "From here on it's downhill.",
+        "Thank you for your welcome.",
+        "We appreciate your welcome.",
+        "Run its A/B test.",
+        "Your A/B test is ready.",
+        "Select one or the other then click OK.",
+        "If the load is higher then 2 nodes are added.",
+        "Further back than expected.",
+        "More laid back than usual.",
+        "Closer by than we thought.",
+        "The agent will effect service on the defendant.",
+        "The bank will effect payment today.",
+        "They could effect a waiver.",
+        "We objected to their going to trial.",
+        "The list of accounts for which payments are due is attached.",
+        "If one of the servers were down, we would know.",
+        "IT work is complex.",
+        "In section I are the definitions.",
+        "In section I given above.",
+        "Have Alice and I done enough?",
+        "Are he and she gone?",
+        "The court could of its own motion dismiss the case.",
+        "He would of necessity decline.",
+        "You should of all people understand.",
+    ] {
+        assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
+    }
+}
+
+/// GEOAPP-2030 R1 review: no two marks cover the same text, so one fix never undoes another; a
+/// word starting a sentence keeps its capital in the other rule's fix.
+#[test]
+fn english_grammar_marks_never_overlap() {
+    let marks = |text: &str| -> Vec<(String, Vec<String>)> {
+        check_grammar(text).into_iter().map(|i| (text[i.start..i.end].to_string(), i.suggestions)).collect()
+    };
+    assert_eq!(marks("its a test."), [("its".to_string(), vec!["It's".to_string()])]);
+    assert_eq!(marks("a apple fell."), [("a".to_string(), vec!["An".to_string()])]);
+    assert_eq!(marks("He go go home."), [("go go".to_string(), vec!["go".to_string()])]);
+    assert_eq!(marks("The principle principle reason."), [("principle principle".to_string(), vec!["principle".to_string()])]);
+    // Long paragraphs are checked in linear time: one mark per sentence, none overlapping.
+    for (unit, n) in [("Its a test. ", 20_000), ("I brung it. ", 20_000)] {
+        let text = unit.repeat(n);
+        let issues = check_grammar(&text);
+        assert!(issues.windows(2).all(|p| p[0].end <= p[1].start), "{unit}");
+        assert_eq!(issues.iter().filter(|i| i.suggestions.first().is_some_and(|s| s == "It's" || s == "brought")).count(), n, "{unit}");
+    }
+}
+
 /// #40: saving merges in words another process saved, and leaves out the ones just removed.
 #[cfg_attr(not(craft_proof_data), ignore = "needs the Language data (CRAFT_I18N_DIR)")]
 #[test]
