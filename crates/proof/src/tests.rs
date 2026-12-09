@@ -577,6 +577,78 @@ fn english_agreement_and_modal_of() {
     }
 }
 
+/// GEOAPP-2030 review: the reporter's examples and storytold/wordcraft#4150's are marked with
+/// the right word, and sentences where the same words are right stay quiet.
+#[test]
+fn english_phrase_rules() {
+    let fixes = |text: &str| -> Vec<(String, String)> {
+        check_grammar(text)
+            .into_iter()
+            .filter(|i| i.message != "Capitalize the first word of a sentence")
+            .map(|i| (text[i.start..i.end].to_string(), i.suggestions.first().cloned().unwrap_or_default()))
+            .collect()
+    };
+    for (text, wrong, right) in [
+        ("One of the wheels on my cart were squeaking.", "were", "was"),
+        ("Each of the engineers have completed the review.", "have", "has"),
+        ("Neither of them are ready.", "are", "is"),
+        ("The list of defects are attached to the ticket.", "are", "is"),
+        ("She has went through every regression test twice.", "went", "gone"),
+        ("You should have ate first.", "ate", "eaten"),
+        ("The team has went home.", "went", "gone"),
+        ("When I seen it, I left.", "seen", "saw"),
+        ("It would help if I brung my own bags.", "brung", "brought"),
+        ("The cashier scanned my groceries very quick.", "quick", "quickly"),
+        ("He drove careful, and we arrived.", "careful", "carefully"),
+        ("The server lost it’s connection during the test.", "it’s", "its"),
+        ("Its a good idea.", "Its", "It's"),
+        ("Their going to submit the report tomorrow.", "Their", "They're"),
+        ("Their are three files.", "Their", "There"),
+        ("Please put the boxes over they're by the door.", "they're", "there"),
+        ("Your welcome!", "Your", "You're"),
+        ("It is faster then ever.", "then", "than"),
+        ("Take the bus rather then the train.", "then", "than"),
+        ("Back than, nobody knew.", "than", "then"),
+        ("The new policy will effect employee morale.", "effect", "affect"),
+        ("It had a positive affect on sales.", "affect", "effect"),
+        ("The principle reason for the delay was a failed build.", "principle", "principal"),
+        ("You must of seen it.", "of", "have"),
+    ] {
+        assert_eq!(fixes(text), [(wrong.to_string(), right.to_string())], "{text}");
+    }
+    for text in [
+        "Which one of the girls do you like?",
+        "One of the reasons people are leaving is the cost.",
+        "The car he had broke down yesterday.",
+        "We have saw blades in stock.",
+        "Have you seen it?",
+        "Is he gone?",
+        "I want you gone.",
+        "They run every day.",
+        "The checkout seemed very quick.",
+        "I found the checkout very quick.",
+        "Read it out loud.",
+        "He said it loud and clear.",
+        "The room went quiet.",
+        "The milk went bad.",
+        "It was too bad.",
+        "The dog wagged its tail.",
+        "For what it's worth, it's fine.",
+        "Their house is big.",
+        "When it's over they're leaving.",
+        "Your welcome message is ready.",
+        "If it gets bigger then we stop.",
+        "The policy will effect change.",
+        "How will it affect us?",
+        "It is a matter of principle.",
+        "The might of the army.",
+        "In May of 2020 we moved.",
+        "They had Drew come over.",
+    ] {
+        assert!(fixes(text).is_empty(), "{text}: {:?}", fixes(text));
+    }
+}
+
 /// #40: saving merges in words another process saved, and leaves out the ones just removed.
 #[cfg_attr(not(craft_proof_data), ignore = "needs the Language data (CRAFT_I18N_DIR)")]
 #[test]

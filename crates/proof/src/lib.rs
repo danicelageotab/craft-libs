@@ -8,8 +8,11 @@
 //!   `download`…), with inflections (`-s`, `-es`, `-ed`, `-ing`, `-ly`, `'s`…), a user dictionary and ignore lists;
 //!   suggestions by edit distance. Grammar checks that are cheap and reliable: repeated words,
 //!   `a`/`an`, capital letter after a sentence end, spaces before punctuation, doubled spaces,
-//!   a verb that disagrees with its subject pronoun (`he go`, `they was`, `I is`) and
-//!   `could of`/`would of`/`should of`.
+//!   a verb that disagrees with its subject (`he go`, `they was`, `one of the wheels were`),
+//!   a simple past after `have` (`has went`) or a participle without it (`I seen`), an adjective
+//!   for an adverb after an action (`ran very quick`), commonly confused words (`its`/`it's`,
+//!   `their`/`they're`/`there`, `your`/`you're`, `than`/`then`, `affect`/`effect`,
+//!   `principle`/`principal`) and `could of`/`must of`.
 //! - **Polish** ([`ProofLang::Pl`], module [`pl`]): spelling against the Hunspell `pl_PL`
 //!   dictionary installed on the system ([`hunspell`]; not bundled, so without it Polish has no
 //!   spelling marks), read by the affix engine ([`affix`]), suggestions tuned for Polish
