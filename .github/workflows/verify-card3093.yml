@@ -1,0 +1,45 @@
+# Throwaway verification of the GEOAPP-2213 craft-web-host change (Asks #3093); lives only on this WIP branch.
+name: verify-card3093
+on:
+  push:
+    branches: ['wip/card3093-webhost-verify']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+      BASE: 903677d71a648c7a34e8bb0065cba4c8ed0f380f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tree is the PR head plus only this workflow file
+        run: test "$(git diff --name-only 74d7d99c46be34185702a05354fdc4b5595010b1 HEAD)" = ".github/workflows/verify-card3093.yml"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+      - run: cargo fmt --check -p craft-web-host
+      - run: cargo clippy -p craft-web-host --all-targets --locked -- -D warnings
+      - run: cargo test -p craft-web-host --locked
+      - run: cargo clippy -p craft-web-host --all-targets --locked --target wasm32-unknown-unknown -- -D warnings
+      - name: wasm-bindgen test runner matching Cargo.lock
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          cargo install --locked wasm-bindgen-cli --version "$v"
+      - name: wasm browser tests
+        run: cargo test -p craft-web-host --locked --target wasm32-unknown-unknown
+      - name: Negative control (Saved parsing reverted, new test kept)
+        run: |
+          sed -i -e 's|^            name: cleaned_name(string(data, "name").as_deref()),$|            name: None,|' \
+                 -e 's|^            source_id: cleaned_source_id(string(data, "sourceId").as_deref()),$|            source_id: None,|' crates/web-host/src/web.rs
+          test "$(git diff --numstat crates/web-host/src/web.rs | cut -f1)" = 2
+          set +e
+          cargo test -p craft-web-host --locked --target wasm32-unknown-unknown > neg.log 2>&1
+          rc=$?
+          grep -E "saved_names_the_host_file|panicked|FAILED|failed" neg.log | head -10
+          test "$rc" -ne 0
