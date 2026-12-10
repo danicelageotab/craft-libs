@@ -347,6 +347,13 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
             wm.size = None;
         }
     }
+    // A watermark that every page's header holds, and every header and no footer, is the one
+    // Design › Watermark puts on every page (and in headers made later); one in only some of the
+    // headers keeps to those.
+    let everywhere = r.doc.settings.watermark.as_ref().and_then(|wm| wm.only_in.as_ref()).is_some_and(|ids| in_every_header(&r.doc, ids));
+    if everywhere && let Some(wm) = r.doc.settings.watermark.as_mut() {
+        wm.only_in = None;
+    }
 
     let core = root_rels.by_type(rt::CORE).map(|x| x.target.clone()).unwrap_or_else(|| "docProps/core.xml".into());
     r.read_core(&core);
@@ -484,6 +491,25 @@ impl Reader<'_> {
                 .clone();
         }
     }
+}
+
+/// Whether header and footer parts `ids` are every header and no footer of `doc`, and every page
+/// shows a header: a section takes each kind it has none of (its pages' default, first page with
+/// a title page, even pages with different odd and even pages) from the section before.
+fn in_every_header(doc: &Document, ids: &std::collections::BTreeSet<u32>) -> bool {
+    let parts = doc.parts.iter().all(|(id, p)| match p.kind {
+        PartKind::Header => ids.contains(id),
+        PartKind::Footer => !ids.contains(id),
+        _ => true,
+    });
+    let mut shown = craft_wordmodel::section::HeaderSet::default();
+    parts
+        && doc.sections().iter().all(|(_, s)| {
+            shown.default = s.headers.default.or(shown.default);
+            shown.first = s.headers.first.or(shown.first);
+            shown.even = s.headers.even.or(shown.even);
+            shown.default.is_some() && (!s.title_page || shown.first.is_some()) && (!doc.settings.even_odd_headers || shown.even.is_some())
+        })
 }
 
 /// Link the text boxes read as (id, seq, part) into chains (see [`Reader::txbx_links`]): each

@@ -100,9 +100,10 @@ pub(crate) fn write_parts(doc: &Document, flavor: Flavor, options: WriteOptions)
         let tag = if footer { "w:ftr" } else { "w:hdr" };
         w.open(tag, &ns_refs);
         let blocks: Blocks = doc.parts.get(&id).map(|p| p.blocks.clone()).unwrap_or_default();
-        // The watermark goes in every header, at the start of its first paragraph.
+        // The watermark goes at the start of the first paragraph of every header, or of each part
+        // the file had it in.
         wr.pending_watermark = match &doc.settings.watermark {
-            Some(wm) if !footer => watermark::run(wm, done, &doc.last_section),
+            Some(wm) if wm.in_part(id, footer) => watermark::run(wm, done, &doc.last_section),
             _ => None,
         };
         wr.blocks(&mut w, &blocks, &mut prels, false, 0);

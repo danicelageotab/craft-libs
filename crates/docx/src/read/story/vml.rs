@@ -86,12 +86,14 @@ impl Reader<'_> {
             if out.len() >= limit {
                 break;
             }
-            if sc.in_hf
+            if let Some(part) = sc.hf
                 && let Some(wm) = vml_watermark(e)
             {
-                // The document's watermark (the first one found); drawn on every page, not as
-                // a shape, so it is not one of the objects this picture contributes.
-                self.doc.settings.watermark.get_or_insert(wm);
+                // The document's watermark (the first one found), drawn behind the pages whose
+                // header or footer holds one rather than as a shape, so it is not one of the
+                // objects this picture contributes. `read` puts it on every page when every
+                // header has it.
+                self.doc.settings.watermark.get_or_insert(wm).only_in.get_or_insert_default().insert(part);
                 continue;
             }
             let o = if e.local() == "group" { self.read_vml_group(sc, &links, e, rels) } else { self.read_vml_shape(sc, pict, e, rels, None) };
@@ -120,7 +122,7 @@ impl Reader<'_> {
         let style = grp.attr("style").unwrap_or("");
         let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT);
         let (w, h) = (len("width"), len("height"));
-        let float = vml_float(grp, style, sc.in_hf);
+        let float = vml_float(grp, style, sc.hf.is_some());
         // The members' space; without a usable `coordsize` it is the group's own box.
         let (ch_w, ch_h) = vml_coordpair(grp, "coordsize").filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((w.max(1.0), h.max(1.0)));
         let (cx, cy) = vml_coordpair(grp, "coordorigin").unwrap_or((0.0, 0.0));
@@ -241,7 +243,7 @@ impl Reader<'_> {
             *remaining += 1;
             return;
         }
-        let mut float = vml_float(e, style, sc.in_hf);
+        let mut float = vml_float(e, style, sc.hf.is_some());
         (float.x, float.y) = (0.0, 0.0);
         let obj = InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None };
         out.push(craft_wordmodel::para::GroupChild { x: fit(x0 + ox * sx, -max), y: fit(y0 + oy * sy, -max), obj, link });
@@ -263,7 +265,7 @@ impl Reader<'_> {
                 f.set_spin(vml_spin(style));
                 f
             }
-            None => vml_float(shape, style, sc.in_hf),
+            None => vml_float(shape, style, sc.hf.is_some()),
         };
         if let Some(img) = shape.find("v:imagedata") {
             let Some(id) = img.attr("r:id").or_else(|| img.attr("r:pict")) else {
@@ -799,7 +801,7 @@ fn vml_watermark(shape: &El) -> Option<craft_wordmodel::Watermark> {
     // The box the text is stretched to (`fitshape`).
     let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).filter(|v| v.is_finite() && *v > 0.0).map(|v| v.min(4000.0));
     let size = len("width").zip(len("height")).map(|(w, h)| [w, h]);
-    Some(craft_wordmodel::Watermark { text, font, color, diagonal: vml_spin(style).deg != 0.0, semitransparent: opacity < 1.0, size })
+    Some(craft_wordmodel::Watermark { text, font, color, diagonal: vml_spin(style).deg != 0.0, semitransparent: opacity < 1.0, size, only_in: None })
 }
 
 /// A VML `opacity`, 0..=1.

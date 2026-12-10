@@ -166,7 +166,7 @@ impl Reader<'_> {
         };
         let rels = self.pkg.rels(path);
         let mut sc = StoryCtx::default();
-        sc.in_hf = true;
+        sc.hf = Some(id);
         let mut blocks = Blocks::new();
         self.hf_depth += 1;
         let outer = std::mem::replace(&mut self.story, name);

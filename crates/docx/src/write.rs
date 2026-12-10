@@ -136,7 +136,8 @@ pub(crate) struct Writer<'d> {
     linked_headers: craft_wordmodel::section::HeaderSet,
     /// The part id standing for a header written only to hold the watermark (no such part).
     wm_header: u32,
-    /// The watermark shape to put at the start of the next top-level paragraph (a header's first).
+    /// The watermark shape to put at the start of the next top-level paragraph (a header's or
+    /// footer's first).
     pending_watermark: Option<String>,
     /// Paragraphs that need a `w14:paraId` (last paragraph of each comment), by address.
     para_ids: HashMap<usize, String>,

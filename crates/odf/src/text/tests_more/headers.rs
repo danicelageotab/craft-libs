@@ -287,6 +287,26 @@ fn a_watermark_is_a_shape_in_the_header_and_reads_back_as_one() {
     );
 }
 
+/// GEOAPP-2199: a watermark a file had in only some headers is written in those; a header
+/// without it gets none.
+#[test]
+fn a_watermark_in_some_headers_stays_in_those() {
+    let mut d = Document::new();
+    d.body = vec![para_block(Paragraph::with_text("Body", CharProps::default()))];
+    let odd = d.add_part(PartKind::Header, vec![text_para("Odd head", CharProps::default())]);
+    let first = d.add_part(PartKind::Header, vec![text_para("First head", CharProps::default())]);
+    d.last_section.headers.default = Some(odd);
+    d.last_section.headers.first = Some(first);
+    d.last_section.title_page = true;
+    d.settings.watermark = Some(craft_wordmodel::Watermark { text: "DRAFT".into(), only_in: Some([odd].into()), ..Default::default() });
+    let styles = crate::text::tests::entry(&export(&d).unwrap(), "styles.xml");
+    let element =
+        |el: &str| styles.split(&format!("<style:{el}>")).nth(1).and_then(|s| s.split(&format!("</style:{el}>")).next()).unwrap_or_default();
+    let (default, first) = (element("header"), element("header-first"));
+    assert!(default.contains("Odd head") && default.contains("PowerPlusWaterMarkObject"), "{styles}");
+    assert!(first.contains("First head") && !first.contains("PowerPlusWaterMarkObject"), "{styles}");
+}
+
 /// A watermark added, changed or removed in WordCraft reaches a file's page definitions.
 #[test]
 fn a_watermark_change_to_a_file_is_saved() {

@@ -3,7 +3,7 @@ use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, Table, W, Writer, emp
 
 impl Writer<'_> {
     fn write_trailing_para(&mut self, w: &mut W, depth: usize) {
-        // A header with no paragraph of its own before: the watermark goes in this one.
+        // A header or footer with no paragraph of its own before: the watermark goes in this one.
         if depth == 0
             && let Some(run) = self.pending_watermark.take()
         {

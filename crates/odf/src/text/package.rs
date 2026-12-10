@@ -295,12 +295,16 @@ struct PageParts {
 fn page_parts(doc: &Document, sec: &SectionProps, w: &mut Writer) -> PageParts {
     let mut out = PageParts::default();
     let even = doc.settings.even_odd_headers;
-    // A watermark is a shape in every header (one written for it alone when there is none).
+    // A watermark is a shape in every header (one written for it alone when there is none), or in
+    // each header and footer a file had it in.
     let wm = doc.settings.watermark.as_ref().filter(|w| !w.text.trim().is_empty());
     let area = (sec.page_w - sec.margin_left - sec.margin_right, sec.page_h - sec.margin_top - sec.margin_bottom);
     for (set, name) in [(&sec.headers, "header"), (&sec.footers, "footer")] {
-        let wanted =
-            set.default.is_some() || (even && set.even.is_some()) || (sec.title_page && set.first.is_some()) || (name == "header" && wm.is_some());
+        let footer = name == "footer";
+        let wanted = set.default.is_some()
+            || (even && set.even.is_some())
+            || (sec.title_page && set.first.is_some())
+            || (!footer && wm.is_some_and(|w| w.only_in.is_none()));
         if !wanted {
             continue;
         }
@@ -323,8 +327,8 @@ fn page_parts(doc: &Document, sec: &SectionProps, w: &mut Writer) -> PageParts {
             if body.is_empty() {
                 body.push_str("<text:p/>");
             }
-            if name == "header"
-                && let Some(wm) = wm
+            if let Some(wm) = wm
+                && id.map_or(!footer && wm.only_in.is_none(), |i| wm.in_part(i, footer))
             {
                 body = with_watermark(&body, &w.watermark(wm, (sec.page_w, sec.page_h), area));
             }

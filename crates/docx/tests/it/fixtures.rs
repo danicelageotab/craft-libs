@@ -1684,6 +1684,90 @@ fn word_watermark_survives_save() {
     assert_eq!(d2.settings.watermark, None);
 }
 
+/// GEOAPP-2199: a watermark Word has in only some headers (here each section's odd-page header,
+/// with a different first page and different odd and even pages) stays in those through save and
+/// reopen, with the header references as they were, and one in a footer stays in the footer. One
+/// in every header stays in every header, and one added to the document goes in every header,
+/// first-page and even-page ones too.
+#[test]
+fn watermark_stays_in_the_headers_that_hold_it() {
+    let shape = r##"<w:r><w:pict><v:shape id="PowerPlusWaterMarkObject1" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:412pt;height:247pt;rotation:315;z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="DRAFT"/></v:shape></w:pict></w:r>"##;
+    // Section 1 has odd (default), first-page and even-page headers and a footer; section 2 odd
+    // and even headers. Each part's text is its name.
+    let names = ["odd1", "first1", "even1", "odd2", "even2", "foot1"];
+    let headers = &names[..5];
+    let body = r#"<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdodd1"/><w:headerReference w:type="first" r:id="rIdfirst1"/><w:headerReference w:type="even" r:id="rIdeven1"/><w:footerReference w:type="default" r:id="rIdfoot1"/><w:titlePg/></w:sectPr></w:pPr><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdodd2"/><w:headerReference w:type="even" r:id="rIdeven2"/></w:sectPr>"#;
+    let open = |holding: &[&str]| {
+        let parts: Vec<(String, String)> = names
+            .iter()
+            .map(|n| {
+                let tag = if n.starts_with("foot") { "w:ftr" } else { "w:hdr" };
+                let wm = if holding.contains(n) { shape } else { "" };
+                (format!("word/{n}.xml"), format!(r#"<{tag} {W_NS}><w:p>{wm}<w:r><w:t>{n}</w:t></w:r></w:p></{tag}>"#))
+            })
+            .collect();
+        let settings = format!(r#"<w:settings {W_NS}><w:evenAndOddHeaders/></w:settings>"#);
+        let mut extra: Vec<(&str, &str)> = parts.iter().map(|(p, x)| (p.as_str(), x.as_str())).collect();
+        extra.push(("word/settings.xml", &settings));
+        let rels: Vec<(String, &str, String)> =
+            names.iter().map(|n| (format!("rId{n}"), if n.starts_with("foot") { "footer" } else { "header" }, format!("{n}.xml"))).collect();
+        let mut rels: Vec<(&str, &str, &str)> = rels.iter().map(|(id, ty, target)| (id.as_str(), *ty, target.as_str())).collect();
+        rels.push(("rIdS", "settings", "settings.xml"));
+        craft_docx::read(&docx(body, &rels, &extra)).unwrap()
+    };
+    // The parts a saved file has, by name, and whether each holds a watermark shape.
+    let written = |d: &Document| {
+        let bytes = craft_docx::write(d).unwrap();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut found = Vec::new();
+        for i in 0..z.len() {
+            let mut f = z.by_index(i).unwrap();
+            let part = f.name().unwrap().to_string();
+            if !(part.starts_with("word/header") || part.starts_with("word/footer")) {
+                continue;
+            }
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut f, &mut xml).unwrap();
+            let name = names.iter().find(|n| xml.contains(&format!(">{n}<"))).map_or("(watermark only)", |n| n);
+            found.push((name.to_string(), xml.contains("<v:shape ")));
+        }
+        found.sort();
+        (found, bytes)
+    };
+    let holding = |list: &[&str]| {
+        let mut v: Vec<(String, bool)> = names.iter().map(|n| (n.to_string(), list.contains(n))).collect();
+        v.sort();
+        v
+    };
+    // Each section's (default, first, even) headers by name.
+    let slots = |d: &Document| {
+        let name = |id: Option<u32>| id.and_then(|id| d.parts[&id].blocks.first()?.as_para().map(|p| p.text.clone()));
+        d.sections().iter().map(|(_, s)| [s.headers.default, s.headers.first, s.headers.even].map(name)).collect::<Vec<_>>()
+    };
+    let odd_headers = |d: &Document| d.sections().iter().filter_map(|(_, s)| s.headers.default).collect::<std::collections::BTreeSet<u32>>();
+
+    let d = open(&["odd1", "odd2"]);
+    assert_eq!(d.settings.watermark.as_ref().and_then(|w| w.only_in.as_ref()), Some(&odd_headers(&d)));
+    let (found, bytes) = written(&d);
+    assert_eq!(found, holding(&["odd1", "odd2"]));
+    let d2 = craft_docx::read(&bytes).unwrap();
+    assert_eq!(slots(&d2), slots(&d));
+    assert_eq!(d2.settings.watermark.as_ref().and_then(|w| w.only_in.as_ref()), Some(&odd_headers(&d2)));
+
+    let d = open(&["foot1"]);
+    assert!(d.settings.watermark.as_ref().is_some_and(|w| w.only_in.is_some()));
+    assert_eq!(written(&d).0, holding(&["foot1"]));
+
+    let d = open(headers);
+    assert_eq!(d.settings.watermark.as_ref().map(|w| w.only_in.is_none()), Some(true));
+    assert_eq!(written(&d).0, holding(headers));
+
+    let mut d = open(&[]);
+    assert_eq!(d.settings.watermark, None);
+    d.settings.watermark = Some(craft_wordmodel::Watermark::default());
+    assert_eq!(written(&d).0, holding(headers));
+}
+
 /// Issue #1775: a picture watermark in a header that starts with a table is anchored in a cell
 /// but placed on the page: any VML shape in a header (Word's picture watermark, `o:allowincell="f"`; user-checked
 /// in Word for Mac, the attribute makes no difference) or DrawingML `layoutInCell="0"`. That survives save and reopen; a shape laid out in its cell stays so.

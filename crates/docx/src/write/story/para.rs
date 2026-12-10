@@ -107,7 +107,8 @@ impl Writer<'_> {
             w.empty(mark, &[]);
             w.raw("</w:r>");
         }
-        // A header's watermark, in its first top-level paragraph (not a table cell or text box).
+        // A header's or footer's watermark, in its first top-level paragraph (not a table cell or
+        // text box).
         if depth == 0
             && let Some(run) = self.pending_watermark.take()
         {

@@ -252,6 +252,12 @@ pub struct Watermark {
     /// ([`Watermark::frame`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<[f32; 2]>,
+    /// The header and footer parts that hold it, when a file has it in only some of them: a
+    /// page whose header and footer are not among them shows none, and a header made later
+    /// doesn't get it (in Word it is part of each header's content). `None`: every page, as
+    /// Design › Watermark puts it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_in: Option<std::collections::BTreeSet<u32>>,
 }
 
 impl Default for Watermark {
@@ -263,6 +269,7 @@ impl Default for Watermark {
             diagonal: true,
             semitransparent: true,
             size: None,
+            only_in: None,
         }
     }
 }
@@ -281,6 +288,12 @@ impl Watermark {
         let width = (across * 0.5).clamp(36.0, 2000.0);
         let chars = self.text.chars().take(200).count().max(1) as f32;
         [width, (width / (0.55 * chars)).clamp(12.0, 400.0)]
+    }
+
+    /// Whether header or footer part `part` (a footer's when `footer`) holds it, as written:
+    /// one of the parts it is only in, else any header.
+    pub fn in_part(&self, part: u32, footer: bool) -> bool {
+        self.only_in.as_ref().map_or(!footer, |ids| ids.contains(&part))
     }
 }
 
