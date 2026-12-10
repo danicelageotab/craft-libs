@@ -3,11 +3,15 @@ use super::{LineNumberRestart, NoteProps, PartRels, SectionProps, SectionStart, 
 impl Writer<'_> {
     /// The section's headers, plus the header holding only the watermark in each slot the
     /// pages show (first page with a title page, even pages with even/odd headers) that has no
-    /// header of its own or linked from an earlier section. Sections are written in body order.
+    /// header of its own or linked from an earlier section, for a watermark on every page.
+    /// Sections are written in body order.
     fn watermark_headers(&mut self, s: &SectionProps) -> craft_wordmodel::section::HeaderSet {
         let mut set = s.headers;
         let linked = &mut self.linked_headers;
-        if self.doc.settings.watermark.as_ref().and_then(crate::write::watermark::text).is_some() {
+        if let Some(wm) = &self.doc.settings.watermark
+            && wm.parts.is_none()
+            && crate::write::watermark::text(wm).is_some()
+        {
             let id = self.wm_header;
             if set.default.or(linked.default).is_none() {
                 set.default = Some(id);

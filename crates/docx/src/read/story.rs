@@ -114,8 +114,9 @@ pub struct StoryCtx {
     pending: Vec<InlineObject>,
     /// Text-box nesting depth.
     pub story_depth: usize,
-    /// Reading a header or footer (not a text box inside one): where Word keeps its watermark.
-    pub in_hf: bool,
+    /// The header or footer being read (not a text box inside one; its `Document::parts` id):
+    /// where Word keeps its watermark.
+    pub hf: Option<u32>,
     /// Reading a table cell's paragraphs (not a text box inside one).
     in_cell: bool,
 }

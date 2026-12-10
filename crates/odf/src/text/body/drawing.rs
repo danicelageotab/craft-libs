@@ -216,6 +216,7 @@ impl Body<'_> {
             diagonal: turned > 1.0 && turned < 359.0,
             semitransparent: see_through,
             size: Some([w, h]).filter(|[w, h]| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0),
+            parts: None,
         });
         true
     }

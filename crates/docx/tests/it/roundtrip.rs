@@ -1882,6 +1882,7 @@ fn watermark_roundtrips() {
             diagonal: false,
             semitransparent: false,
             size: None,
+            parts: None,
         },
         // A box of its own (not Word's default for the page) is kept.
         Watermark { text: "COPY".into(), size: Some([300.0, 80.0]), ..Default::default() },
@@ -2048,6 +2049,61 @@ fn blank_watermark_writes_nothing() {
     let r = rt(&d);
     assert_eq!(r.settings.watermark, None);
     assert!(header_ids(&r).is_empty());
+}
+
+/// GEOAPP-2199: a watermark only some headers hold (Word keeps it as a shape in each header)
+/// stays in those: the first-page header and a later section's header gain none, and no header
+/// is added for the empty even-page slot. It reads back in the same header, and stays there.
+#[test]
+fn watermark_stays_in_the_headers_that_hold_it() {
+    let mut d = Document::new();
+    let marked = d.add_part(PartKind::Header, vec![para_block(Paragraph::with_text("Marked", CharProps::default()))]);
+    let cover = d.add_part(PartKind::Header, vec![para_block(Paragraph::with_text("Cover", CharProps::default()))]);
+    let annex = d.add_part(PartKind::Header, vec![para_block(Paragraph::with_text("Annex", CharProps::default()))]);
+    let mut s1 = SectionProps::default();
+    s1.headers.default = Some(marked);
+    s1.headers.first = Some(cover);
+    s1.title_page = true;
+    let mut p1 = Paragraph::with_text("One", CharProps::default());
+    p1.section = Some(Box::new(s1));
+    d.body = vec![para_block(p1), para_block(Paragraph::with_text("Two", CharProps::default()))];
+    d.last_section.headers.default = Some(annex);
+    d.settings.even_odd_headers = true;
+    d.settings.watermark = Some(Watermark { parts: Some(vec![marked]), ..Watermark::default() });
+    let bytes = craft_docx::write(&d).unwrap();
+    let z = zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])).unwrap();
+    let headers: Vec<String> = z.file_names().map(|n| n.unwrap().to_string()).filter(|n| n.starts_with("word/header")).collect();
+    assert_eq!(headers.len(), 3, "no header was added: {headers:?}");
+    let shapes: usize = headers.iter().map(|n| part_xml(&bytes, n).matches("<v:shape ").count()).sum();
+    assert_eq!(shapes, 1, "only the marked header holds the watermark");
+    let marked_in = |r: &Document| {
+        let id = r.sections()[0].1.headers.default;
+        assert_eq!(part_text(r, id), "Marked");
+        assert_eq!(r.settings.watermark.as_ref().and_then(|w| w.parts.clone()), id.map(|id| vec![id]));
+    };
+    let r = craft_docx::read(&bytes).unwrap();
+    assert_eq!(header_ids(&r).len(), 3);
+    marked_in(&r);
+    assert_eq!(r.settings.watermark.as_ref().map(|w| &w.text), Some(&Watermark::default().text));
+    // Second generation: stable.
+    let r2 = rt(&r);
+    assert_eq!(header_ids(&r2).len(), 3);
+    marked_in(&r2);
+}
+
+/// GEOAPP-2199: a watermark every header holds, where a page shows no header (a title page with
+/// no first-page header), leaves that page without one: no header is added for it.
+#[test]
+fn watermark_in_every_header_leaves_a_headerless_page_bare() {
+    let mut d = doc_with(vec![Paragraph::with_text("Body", CharProps::default())]);
+    let h = d.add_part(PartKind::Header, vec![para_block(Paragraph::with_text("Head", CharProps::default()))]);
+    d.last_section.headers.default = Some(h);
+    d.last_section.title_page = true;
+    d.settings.watermark = Some(Watermark { parts: Some(vec![h]), ..Watermark::default() });
+    let r = rt(&d);
+    assert_eq!(header_ids(&r).len(), 1, "no first-page header was added");
+    assert!(r.last_section.headers.first.is_none());
+    assert_eq!(r.settings.watermark.as_ref().and_then(|w| w.parts.clone()), Some(header_ids(&r)));
 }
 
 /// A document that uses everything, for second-generation stability checks.

@@ -287,6 +287,25 @@ fn a_watermark_is_a_shape_in_the_header_and_reads_back_as_one() {
     );
 }
 
+/// GEOAPP-2199: a watermark only some headers hold (as read from a Word file) goes only in those
+/// headers' page definitions: the first page's header gets none.
+#[test]
+fn a_watermark_only_some_headers_hold_stays_in_those() {
+    let mut d = Document::new();
+    d.body = vec![para_block(Paragraph::with_text("Body", CharProps::default()))];
+    let marked = d.add_part(PartKind::Header, vec![text_para("Marked", CharProps::default())]);
+    let cover = d.add_part(PartKind::Header, vec![text_para("Cover", CharProps::default())]);
+    d.last_section.headers.default = Some(marked);
+    d.last_section.headers.first = Some(cover);
+    d.last_section.title_page = true;
+    d.settings.watermark = Some(craft_wordmodel::Watermark { text: "CONFIDENTIAL".into(), parts: Some(vec![marked]), ..Default::default() });
+    let styles = crate::text::tests::entry(&export(&d).unwrap(), "styles.xml");
+    let shape = "draw:name=\"PowerPlusWaterMarkObject\"";
+    assert_eq!(styles.matches(shape).count(), 1, "{styles}");
+    let first = styles.split("<style:header-first>").nth(1).and_then(|s| s.split("</style:header-first>").next()).expect("a first-page header");
+    assert!(first.contains("Cover") && !first.contains(shape), "{first}");
+}
+
 /// A watermark added, changed or removed in WordCraft reaches a file's page definitions.
 #[test]
 fn a_watermark_change_to_a_file_is_saved() {

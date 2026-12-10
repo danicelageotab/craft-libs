@@ -347,6 +347,13 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
             wm.size = None;
         }
     }
+    // A watermark every header holds, with a header on every page, is every page's, as Design ›
+    // Watermark puts it (and as one written so reads back).
+    if r.doc.settings.watermark.as_ref().and_then(|w| w.parts.as_deref()).is_some_and(|parts| holds_every_header(&r.doc, parts))
+        && let Some(wm) = r.doc.settings.watermark.as_mut()
+    {
+        wm.parts = None;
+    }
 
     let core = root_rels.by_type(rt::CORE).map(|x| x.target.clone()).unwrap_or_else(|| "docProps/core.xml".into());
     r.read_core(&core);
@@ -484,6 +491,23 @@ impl Reader<'_> {
                 .clone();
         }
     }
+}
+
+/// Whether `parts` are exactly the document's headers and every page shows one: each section's
+/// default header, its first-page one with a title page and its even-page one with even/odd
+/// headers, its own or the one it links to from an earlier section.
+fn holds_every_header(doc: &Document, parts: &[u32]) -> bool {
+    let mut headers = doc.parts.iter().filter(|(_, p)| p.kind == PartKind::Header).map(|(id, _)| *id);
+    if headers.clone().count() != parts.len() || !headers.all(|id| parts.contains(&id)) {
+        return false;
+    }
+    let mut linked = craft_wordmodel::section::HeaderSet::default();
+    doc.sections().into_iter().all(|(_, s)| {
+        linked.default = s.headers.default.or(linked.default);
+        linked.first = s.headers.first.or(linked.first);
+        linked.even = s.headers.even.or(linked.even);
+        linked.default.is_some() && (!s.title_page || linked.first.is_some()) && (!doc.settings.even_odd_headers || linked.even.is_some())
+    })
 }
 
 /// Link the text boxes read as (id, seq, part) into chains (see [`Reader::txbx_links`]): each
