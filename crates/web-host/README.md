@@ -16,7 +16,7 @@ The crate has three parts:
 | `host` | host → app | `version`, `handoff?` | what the host supports; `handoff: true` means it routes hand-offs |
 | `open` | host → app | `name?`, `sourceId?`, and `bytes` or `file` + `size` | open a document as File › Open would |
 | `save` | app → host | `name`, `bytes`, `id?`, `saveAs?` | Save, Save As or Export: the host stores the file |
-| `saved` | host → app | `id` | the save with that `id` is stored; the app clears dirty |
+| `saved` | host → app | `id`, `name?`, `sourceId?` | the save with that `id` is stored; the app clears dirty. `name` and `sourceId` name the host file it is stored in |
 | `dirty` | app → host | `dirty` | unsaved changes appeared or went away |
 | `failed` | app → host | `error`, `id?` | a document or a save could not be taken |
 | `handoff` | app → host | `name`, and `bytes` or `file` + `size` | this file belongs to another app |
@@ -27,6 +27,7 @@ With `?host=parent` a message is an object with `type` (`pdfcraft:open`) and the
 Compatibility with the bridges shipped before this crate:
 
 - Fields marked `?` are optional. A host answers `saved` only for a `save` that carries an `id`; an app that sends none treats its save as done once it is posted.
+- A host that stores a Save As as a new file under a name the user gave it there says which file in `saved`: its `name` and `sourceId`, as `open` carries them. The app keys that document by `sourceId` from then on, as it keys an opened file.
 - A host that never sends `host` gets the behaviour of the earlier bridges.
 - `size` beside `file` is for hosts and older bridges; this crate takes a `Blob`'s length from the `Blob` itself.
 - A page host may dispatch an event while the app's handler runs (a `saved` answering the `save` it just posted). The bridge holds it and calls the handler again once the running call returns, so messages arrive one at a time and in order.
@@ -43,7 +44,9 @@ if let Some(host) = craft_web_host::web::Host::connect("pdfcraft", &canvas) {
             // source_id: Option<String>, optional stable host identifier (e.g. Drive file ID).
             // Check data.size() against the app's limit before copying it in.
         }
-        craft_web_host::web::Message::Saved { id } => { /* clear dirty for that save */ }
+        craft_web_host::web::Message::Saved { id, name, source_id } => {
+            // Clear dirty for that save. name / source_id: Option<String>, the host file it is stored in when the host says.
+        }
         _ => {}
     });
     let _ = host.post_ready(env!("CARGO_PKG_VERSION"), false);

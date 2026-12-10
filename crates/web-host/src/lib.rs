@@ -11,16 +11,19 @@
 //! | `open` | host → app | `name?`, `sourceId?`, and `bytes` or `file` + `size` |
 //! | `attach-pdf` | host → app | `name`, `bytes`, `page` (from 1), `insertion` (`[x, y, z]`), `width`, `height` in drawing units |
 //! | `save` | app → host | `name`, `bytes`, `id?`, `saveAs?` |
-//! | `saved` | host → app | `id` |
+//! | `saved` | host → app | `id`, `name?`, `sourceId?` |
 //! | `dirty` | app → host | `dirty` |
 //! | `failed` | app → host | `error`, `id?` |
 //! | `handoff` | app → host | `name`, and `bytes` or `file` + `size` |
 //! | `handoff-done` | host → app | `name`, `app` |
 //!
 //! A host answers `saved` only for a `save` that carries an `id`; an app that sends none treats a
-//! save as done once it is posted. Fields marked `?` are optional, so the bridges shipped before
-//! this crate already speak version 1. Those bridges put the app's own release in `ready`'s
-//! `version` (`"0.14.0"`): a host treats any `version` it doesn't know as `"1"`.
+//! save as done once it is posted. `saved`'s `name` and `sourceId` say which host file the save is
+//! stored in, as `open`'s do for a file the host sends: a host that stores a Save As as a new file
+//! (one the user named in the host) tells the app which file the document now is. Fields marked
+//! `?` are optional, so the bridges shipped before this crate already speak version 1. Those
+//! bridges put the app's own release in `ready`'s `version` (`"0.14.0"`): a host treats any
+//! `version` it doesn't know as `"1"`.
 //!
 //! The app is hosted when its URL has `?host=parent` (framed by a same-origin page: messages go
 //! through `postMessage`) or its canvas has `data-host="page"` (the page runs it directly:
@@ -51,7 +54,8 @@ pub const VERSION: &str = "1";
 /// Longest file name taken from a host or put in a message, in characters.
 pub const MAX_NAME_CHARS: usize = 255;
 
-/// Longest stable document identifier taken from a host (`open`'s `sourceId`), in UTF-8 bytes.
+/// Longest stable document identifier taken from a host (`open`'s and `saved`'s `sourceId`), in
+/// UTF-8 bytes.
 pub const MAX_SOURCE_ID_BYTES: usize = 255;
 
 /// How a page hosts the app.

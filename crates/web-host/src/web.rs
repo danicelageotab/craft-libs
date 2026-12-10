@@ -45,8 +45,10 @@ pub enum Message {
     /// Attach one PDF page to the current drawing without opening another document.
     /// Bytes stay a view until the app checks their length. Page numbers start at one.
     AttachPdf { name: String, bytes: js_sys::Uint8Array, page: u32, insertion: [f64; 3], width: f64, height: f64 },
-    /// The save with this `id` is stored.
-    Saved { id: String },
+    /// The save with this `id` is stored. `name` and `source_id` are the host file it is stored in, cleaned as
+    /// [`Message::Open`]'s are, when the host says: a Save As the host stored as a new file (named by the user there)
+    /// is that file now.
+    Saved { id: String, name: Option<String>, source_id: Option<String> },
     /// The host gave a handed-off file to the app that edits it.
     HandoffDone { name: String, app: String },
 }
@@ -265,7 +267,11 @@ fn read(kind: Incoming, data: &JsValue) -> Option<Message> {
                 height,
             }
         }
-        Incoming::Saved => Message::Saved { id: string(data, "id")? },
+        Incoming::Saved => Message::Saved {
+            id: string(data, "id")?,
+            name: cleaned_name(string(data, "name").as_deref()),
+            source_id: cleaned_source_id(string(data, "sourceId").as_deref()),
+        },
         Incoming::HandoffDone => {
             Message::HandoffDone { name: string(data, "name").unwrap_or_default(), app: string(data, "app").unwrap_or_default() }
         }
@@ -389,6 +395,27 @@ mod tests {
             js_sys::Reflect::set(&data, &key.into(), &value).unwrap();
             assert!(read(Incoming::AttachPdf, &data).is_none(), "invalid {key} must be dropped");
         }
+    }
+
+    #[wasm_bindgen_test]
+    fn saved_names_the_host_file_only_when_the_host_does() {
+        let Some(Message::Saved { id, name, source_id }) = read(Incoming::Saved, &obj(&[("id", "7".into())])) else {
+            panic!("a saved with an id must be delivered");
+        };
+        assert_eq!((id.as_str(), name, source_id), ("7", None, None), "a host that names no file leaves both unset");
+        let named = obj(&[("id", "7".into()), ("name", "../Alpha.docx".into()), ("sourceId", " drive:file-1 ".into())]);
+        let Some(Message::Saved { name, source_id, .. }) = read(Incoming::Saved, &named) else {
+            panic!("a saved naming its file must be delivered");
+        };
+        assert_eq!(name.as_deref(), Some("Alpha.docx"));
+        assert_eq!(source_id.as_deref(), Some("drive:file-1"));
+        // A malformed name or ID is dropped on its own; the save is still confirmed.
+        let malformed = obj(&[("id", "7".into()), ("name", "///".into()), ("sourceId", "drive:bad\nid".into())]);
+        let Some(Message::Saved { name, source_id, .. }) = read(Incoming::Saved, &malformed) else {
+            panic!("a saved with malformed file fields must still be delivered");
+        };
+        assert_eq!((name, source_id), (None, None));
+        assert!(read(Incoming::Saved, &obj(&[("name", "Alpha.docx".into())])).is_none(), "a saved without an id is dropped");
     }
 
     fn buffer(len: u32) -> js_sys::ArrayBuffer {
